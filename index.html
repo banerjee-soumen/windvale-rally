@@ -234,6 +234,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
       <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
+      <label class="chk"><input type="checkbox" id="rline" role="switch"><span>Racing line<small>Shows the fastest line on the road ahead. Green: your speed is fine. Yellow: you'll need to brake soon. Red: you're too fast, brake now.</small></span></label>
     </div>
     <p class="touchhelp">Hold your phone sideways and tilt it to steer, like a steering wheel: straight ahead is however you hold it at the start. Hold anywhere on the right half of the screen for gas, anywhere on the left half to brake (and to reverse once stopped). The buttons along the top put you back on the track (and set straight ahead again), change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
@@ -242,7 +243,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <dt><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dt><dd>Steer</dd>
       <dt><kbd>Shift</kbd></dt><dd>Handbrake, for sliding round tight turns</dd>
       <dt><kbd>R</kbd></dt><dd>Put the car back on the track</dd>
-      <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd></dt><dd>Camera · sound · pause</dd>
+      <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>L</kbd></dt><dd>Camera · sound · pause · racing line</dd>
     </dl>
     <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
     <p class="best" id="bestMenu">A game controller works too: left stick to steer, triggers for gas and brake.</p>
@@ -1090,6 +1091,51 @@ if (TRACK.tarmac) {
   const kerbs = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
   kerbs.receiveShadow = true; scene.add(kerbs);
 }
+
+/* ============================== the racing line, shown on the road (a setting) ============================== */
+// a ribbon along the racing line, from just ahead of your car to about 190 m on, fading out at the far end. Its colour says
+// whether your speed now suits each bit of it, against the speed the tyres allow there (the grip-limit plan the rivals
+// use): green if you would need to brake only gently, or not at all, to be at that speed by then; yellow where you would
+// need to brake firmly; red where you are too fast to make it even braking hard
+let lineOn = false;
+const lineView = (() => {
+  const pos = new Float32Array(N * 6), col = new Float32Array(N * 6), alpha = new Float32Array(N * 2), HALFW = 0.55;
+  for (let i = 0; i < N; i++) for (let s = 0; s < 2; s++) {
+    const lat = RL[i] + (s ? HALFW : -HALFW), x = TX[i] + NX[i] * lat, z = TZ[i] + NZ[i] * lat, k = (i * 2 + s) * 3;
+    pos[k] = x; pos[k + 1] = heightAt(x, z) + 0.15; pos[k + 2] = z;
+  }
+  const idx = []; for (let i = 0; i < N; i++) { const j = W(i + 1); idx.push(i * 2, j * 2, i * 2 + 1, i * 2 + 1, j * 2, j * 2 + 1); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('lcol', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...FOGU },
+    vertexShader: `attribute vec3 lcol; attribute float alpha; varying vec3 vC; varying float vA; varying float vD;
+      void main(){ vC = lcol; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec3 vC; varying float vA; varying float vD;
+      void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(mix(vC, fogColor, smoothstep(fogNear, fogFar, vD)), vA * 0.92); }`,
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+  });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 1; mesh.visible = false; scene.add(mesh);
+  const cG = new THREE.Color(0x44e65a), cY = new THREE.Color(0xffd23a), cR = new THREE.Color(0xff3d30), t = new THREE.Color();
+  return {
+    update(c, show) {
+      mesh.visible = show; if (!show) return;
+      const v = Math.max(0, c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw));
+      alpha.fill(0);
+      for (let k = 0; k < 98; k++) {
+        const i = W(c.idx + k), d = k * DS, vt = PROFILE[i], dec = Math.max(2, SURF.decel * 0.9 + G * GRADE[i]);
+        const m = v <= vt ? 0 : d < 1 ? 9 : (v * v - vt * vt) / (2 * d) / dec; // the braking needed, as a share of a hard stop
+        if (m <= 0.35) t.copy(cG); else if (m <= 0.75) t.copy(cG).lerp(cY, (m - 0.35) / 0.4); else t.copy(cY).lerp(cR, Math.min(1, (m - 0.75) / 0.25));
+        const a = smooth(1.5, 7, d) * (1 - smooth(150, 194, d));
+        for (let s = 0; s < 2; s++) { const q = i * 2 + s; col[q * 3] = t.r; col[q * 3 + 1] = t.g; col[q * 3 + 2] = t.b; alpha[q] = a; }
+      }
+      geo.attributes.lcol.needsUpdate = true; geo.attributes.alpha.needsUpdate = true;
+    },
+  };
+})();
 
 /* ============================== built things: shared geometry helpers ============================== */
 // geometry gathered into a few big meshes (one draw each). Each triangle is turned to face away from `ref`, a point inside the solid
@@ -3179,6 +3225,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') cycleCam();
   else if (e.code === 'KeyM') SFX.toggleMute();
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  else if (e.code === 'KeyL') { lineOn = !lineOn; $('rline').checked = lineOn; saveSettings(); showMsg(lineOn ? 'Racing line on' : 'Racing line off', 0.9); }
   else if (e.code === 'Enter' && state === 'menu' && !$('startBtn').disabled) startRace();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -3237,7 +3284,7 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -3250,7 +3297,7 @@ function beginRace() {
 function startRace() { if (mp) return; goLandscape(); enableTilt(true); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -3904,7 +3951,7 @@ function updateHUD(dt) {
   boardT -= dt; if (boardT <= 0) { boardT = 0.2; drawBoard(); }
   const stuck = state === 'race' && !player.auto && (player.stuckT > 3 || player.offT > 2.5);
   const hint = $('hint'); hint.classList.toggle('loud', stuck);
-  setText('hint', stuck ? 'Press R to get back on the track' : coarse ? '' : `R back to track · C camera · M sound · P ${mp?.inRace ? 'menu' : 'pause'}`);
+  setText('hint', stuck ? 'Press R to get back on the track' : coarse ? '' : `R back to track · C camera · M sound · P ${mp?.inRace ? 'menu' : 'pause'} · L line`);
   if (player.wrongT > 1 && msgT <= 0) showMsg('Wrong way', 0.6, 'warn');
 }
 
@@ -4066,6 +4113,7 @@ function stepFrame(dt) {
     while (acc >= DT && steps < 12) { physicsStep(DT); acc -= DT; steps++; }
     if (steps >= 12) acc = 0;
     updateRace(dt);
+    lineView.update(player, lineOn && (state === 'race' || state === 'countdown' || state === 'paused') && !player.finished);
   }
   kerbFeel(dt);
   for (const c of cars) updateCarVisual(c, dt);
@@ -4089,9 +4137,9 @@ window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return p
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; }
   enableTilt(false); // (on a phone: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked } })); } catch (e) { /* optional */ }
   $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
