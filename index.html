@@ -220,7 +220,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <label class="chk"><input type="checkbox" id="lbAssist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Only affects your own car.</small></span></label>
     </div>
     <div class="actions"><button type="button" id="lbStart" class="cta" disabled>Start the race</button><button type="button" id="lbBack" class="ghost">Back</button></div>
-    <p class="best" id="lbNote">Keep this page open while you race. On some office, university and mobile networks a direct connection is blocked; if joining fails, try another network, such as home Wi-Fi or a phone hotspot.</p>
+    <p class="best" id="lbNote">Keep this page open while you race. If a VPN or office network blocks a direct connection, the game switches to a relay server by itself after a few seconds.</p>
   </div>
 </div>
 
@@ -1058,12 +1058,12 @@ function applySteer(c, dt, target) { const r = 3.2 * dt; c.steer += clamp(target
 const angDiff = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; return d; };
 let simT = 0;
 function proxyStep(c, dt) {
-  const n = c.net, age = simT - n.at + (mp ? mp.lag : 0), a = Math.min(age, 0.35);
+  const n = c.net, age = simT - n.at + (mp ? mp.lag : 0), a = Math.min(age, 0.5);
   const tx = n.x + n.vx * a, tz = n.z + n.vz * a, tyaw = n.yaw + n.w * a;
-  if (age > 0.5) { c.vx = c.vz = c.w = 0; } else { c.vx = n.vx; c.vz = n.vz; c.w = n.w; }
+  if (age > 0.7) { c.vx = c.vz = c.w = 0; } else { c.vx = n.vx; c.vz = n.vz; c.w = n.w; }
   c.x += c.vx * dt; c.z += c.vz * dt; c.yaw += c.w * dt;
   const ex = tx - c.x, ez = tz - c.z;
-  if (ex * ex + ez * ez > 100) { c.x = tx; c.z = tz; c.yaw = tyaw; c.y = n.y; c.skid.fill(null); }
+  if (ex * ex + ez * ez > 196) { c.x = tx; c.z = tz; c.yaw = tyaw; c.y = n.y; c.skid.fill(null); }
   else { const k = 1 - Math.exp(-dt * 9); c.x += ex * k; c.z += ez * k; c.yaw += angDiff(tyaw, c.yaw) * k; }
   const g = heightAt(c.x, c.z);
   if (n.grounded) { if (!c.grounded && c.vy < -3.5) onLand(c, -c.vy); c.y = g; c.vy = 0; c.grounded = true; }
@@ -1473,13 +1473,44 @@ $('restartBtn').addEventListener('click', () => { $('pause').hidden = true; if (
 $('quitBtn').addEventListener('click', backOut);
 
 /* ============================== race a friend: link multiplayer ==============================
-   The host's page registers a random room code with the free PeerJS matchmaking server and shows a link with that code.
-   The friend's page uses the code to open a direct connection to the host (WebRTC; PeerJS relays it if a network blocks
-   direct links). After that, game data goes straight between the two browsers. */
+   The host's page makes a random room code and shows a link with it. Two ways to connect, tried in this order:
+   1. Direct: the code is registered with the free PeerJS matchmaking server, and the friend's page opens a direct
+      browser-to-browser connection to the host (WebRTC). Fastest, but some networks and VPNs block it.
+   2. Relay: both pages also open an ordinary secure WebSocket (like any website) to our own small relay server
+      (relay/worker.js, on Cloudflare), which passes the game messages along. The friend's page switches to it by
+      itself if the direct connection hasn't worked within a few seconds. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
 const PROTO = 1, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
+// a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
+const RELAY_URL = (LOCAL_PAGE && QS.get('relay')) || 'wss://windvale-relay.indvale-ally.workers.dev';
+const TRY_DIRECT = !(LOCAL_PAGE && QS.get('direct') === '0'), DIRECT_WAIT = 6000;
+const TXT_BLOCKED = "Couldn't connect to your friend, either directly or through the relay server. Check your internet connection, then try again.";
+const TXT_NOT_FOUND = "Couldn't find that race. Your friend may have closed the page, or the link is old. Ask them for a new link.";
+const TXT_FULL = 'That race already has two players.';
 let mp = null, pendingJoin = null, rivalPick = 1, peerLoad = null;
+// one player's line to the relay room for this race. Looks like a PeerJS connection to the rest of the code (on/send/close).
+class RelayLink {
+  constructor(code, role) {
+    this.h = {}; this.ready = false; this.peer = false; this.dead = false; this.full = false; this.ws = null;
+    try { this.ws = new WebSocket(`${RELAY_URL}/room/${code}?role=${role}`); } catch (e) { this.dead = true; return; }
+    this.ws.onmessage = (e) => {
+      let d; try { d = JSON.parse(e.data); } catch (err) { return; }
+      if (!d || typeof d !== 'object') return;
+      if (d._ === 'room') { this.ready = true; this.peer = !!d.peer; this.emit('room'); }
+      else if (d._ === 'peer') { this.peer = !!d.on; this.emit('peer'); }
+      else this.emit('data', d);
+    };
+    this.ws.onclose = (e) => { clearInterval(this.ka); this.dead = true; this.ready = false; this.full = e.code === 4002; this.emit('close', e.code); };
+    this.ka = setInterval(() => this.raw('{"_":"ka"}'), 25000); // keeps idle lines from being dropped
+  }
+  on(ev, fn) { (this.h[ev] ||= []).push(fn); return this; }
+  emit(ev, x) { for (const fn of this.h[ev] || []) fn(x); }
+  raw(s) { if (this.ws && this.ws.readyState === 1) this.ws.send(s); }
+  send(obj) { this.raw(JSON.stringify(obj)); }
+  close() { clearInterval(this.ka); this.dead = true; try { this.ws?.close(1000); } catch (e) { /* gone */ } }
+}
 const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14);
 let myName = cleanName(store.get('windvale.name', ''));
 const friendLabel = (mid = false) => (mp && mp.friendName) || (mid ? 'your friend' : 'Your friend');
@@ -1495,7 +1526,12 @@ function loadPeerLib() {
 }
 function newCode() { const a = new Uint32Array(6); crypto.getRandomValues(a); let s = ''; for (const v of a) s += CODE_CHARS[v % CODE_CHARS.length]; return s; }
 const joinLink = (code) => `${location.href.split('#')[0]}#join=${code}`;
-function newSession(role, code) { return { role, code, peer: null, conn: null, open: false, hello: false, inRace: false, raceNo: role === 'host' ? 0 : -1, lag: 0.05, lastRecv: 0, sendAcc: 0, friendName: '', rivals: true, diff: 1, tries: 0, recon: 0, pingTimer: 0, joinTimer: 0 }; }
+function newSession(role, code) {
+  return { role, code, peer: null, conn: null, via: null, relay: null, open: false, hello: false, inRace: false, raceNo: role === 'host' ? 0 : -1,
+    lag: 0.05, lastRecv: 0, sendAcc: 0, friendName: '', rivals: true, diff: 1, tries: 0, recon: 0, relayFails: 0, wantRelay: false,
+    pingTimer: 0, joinTimer: 0, directTimer: 0, noHostTimer: 0 };
+}
+const viaText = (my) => (my.via === 'relay' ? ' through the relay server' : ' directly');
 function netErrorText(err) {
   const t = err && err.type;
   if (t === 'browser-incompatible') return "This browser can't make direct connections. Try a recent Chrome, Edge, Firefox or Safari.";
@@ -1513,9 +1549,9 @@ function refreshLobby() {
   if (!mp) return;
   if (mp.role === 'host') {
     $('lbStart').disabled = !(mp.open && mp.hello);
-    if (mp.open && mp.hello) lbStatus(`${friendLabel()} is here. Start the race when you're ready.`);
-    else if (mp.peer && mp.peer.open) lbStatus('Waiting for your friend to open the link…');
-  } else if (mp.open && mp.hello) { lbStatus(`Connected to ${friendLabel(true)}. Waiting for them to start the race.`); $('lbStart').hidden = true; }
+    if (mp.open && mp.hello) lbStatus(`${friendLabel()} is here, connected${viaText(mp)}. Start the race when you're ready.`);
+    else if ((mp.peer && mp.peer.open) || (mp.relay && mp.relay.ready)) lbStatus('Waiting for your friend to open the link…');
+  } else if (mp.open && mp.hello) { lbStatus(`Connected to ${friendLabel(true)}${viaText(mp)}. Waiting for them to start the race.`); $('lbStart').hidden = true; }
   showRivalsInfo();
 }
 function showLobby(role) {
@@ -1539,25 +1575,54 @@ async function hostRace() {
   setRivalsUI(difficulty); showLobby('host');
   $('lbLink').value = 'Setting up the link…'; $('lbCopy').disabled = true; $('lbStart').disabled = true;
   lbStatus('Setting up the link…');
-  let Peer; try { Peer = await loadPeerLib(); } catch (e) { if (mp === my) lbStatus("Couldn't load the connection code. Check your internet connection, then try again.", true); return; }
+  openHostRelay(my);
+  if (!TRY_DIRECT) return;
+  let Peer; try { Peer = await loadPeerLib(); } catch (e) { if (mp === my && !my.relay?.ready) lbStatus("Couldn't load the connection code. Check your internet connection, then try again.", true); return; }
   if (mp === my) openHostPeer(Peer, my);
 }
+function hostLinkReady(my) { $('lbLink').value = joinLink(my.code); $('lbCopy').disabled = false; refreshLobby(); }
 function openHostPeer(Peer, my) {
   const peer = new Peer(ID_PREFIX + my.code, { debug: 0 });
   my.peer = peer;
-  peer.on('open', () => { if (mp !== my) return; my.recon = 0; $('lbLink').value = joinLink(my.code); $('lbCopy').disabled = false; refreshLobby(); });
+  peer.on('open', () => { if (mp !== my) return; my.recon = 0; hostLinkReady(my); });
   peer.on('connection', (conn) => {
     if (mp !== my) { conn.close(); return; }
-    if (my.open) { conn.on('open', () => { try { conn.send({ t: 'full' }); } catch (e) { /* closing */ } setTimeout(() => conn.close(), 500); }); return; }
-    attachConn(my, conn);
+    conn.on('open', () => {
+      if (mp !== my) { conn.close(); return; }
+      if (my.open) { try { conn.send({ t: 'full' }); } catch (e) { /* closing */ } setTimeout(() => conn.close(), 500); return; }
+      linkUp(my, conn, 'direct');
+    });
+    conn.on('data', (d) => { if (mp === my && my.conn === conn) onNet(d); });
+    conn.on('close', () => { if (mp === my && my.conn === conn) peerLost(); });
   });
   // the matchmaking server dropped us (sleep, network change): sign back in so the link keeps working
   peer.on('disconnected', () => { if (mp === my && !peer.destroyed && my.recon++ < 20) setTimeout(() => { if (mp === my && peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch (e) { /* try later */ } }, 2000); });
   peer.on('error', (err) => {
     if (mp !== my) return;
-    if (err.type === 'unavailable-id' && my.tries++ < 3) { peer.destroy(); my.code = newCode(); openHostPeer(Peer, my); return; }
-    if (err.type === 'peer-unavailable' || my.open) return;
+    if (err.type === 'unavailable-id' && my.tries++ < 3 && !my.relay?.ready) { // code already taken: pick another, on both routes
+      peer.destroy(); my.code = newCode(); const old = my.relay; my.relay = null; old?.close(); openHostRelay(my); openHostPeer(Peer, my); return;
+    }
+    if (err.type === 'peer-unavailable' || my.open || my.relay?.ready) return; // the relay can still carry the race
     lbStatus(netErrorText(err), true);
+  });
+}
+// the host stays in the relay room the whole time, so a friend who can't connect directly can come in that way
+function openHostRelay(my) {
+  const r = new RelayLink(my.code, 'host');
+  my.relay = r;
+  r.on('room', () => { if (mp === my && my.relay === r) { my.relayFails = 0; hostLinkReady(my); } });
+  r.on('peer', () => { if (mp === my && my.relay === r && !r.peer && my.open && my.via === 'relay') peerLost(); });
+  r.on('data', (d) => {
+    if (mp !== my || my.relay !== r) return;
+    if (!my.open && d.t === 'hello') { linkUp(my, r, 'relay'); onNet(d); }
+    else if (my.open && my.via === 'relay') onNet(d);
+    else if (my.open && d.t === 'hello') r.send({ t: 'full' }); // someone else, while the friend is already here directly
+  });
+  r.on('close', () => {
+    if (mp !== my || my.relay !== r) return;
+    if (my.open && my.via === 'relay') peerLost();
+    if (mp === my && my.relayFails++ < 8) setTimeout(() => { if (mp === my && my.relay === r) openHostRelay(my); }, 1500 * my.relayFails);
+    if (mp === my && !my.peer?.open && my.relayFails > 2 && !my.open) lbStatus("Couldn't reach the matchmaking or relay servers. Check your internet connection, then try again.", true);
   });
 }
 function sendLobby(back = false) { send({ t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), back }); }
@@ -1584,15 +1649,52 @@ async function joinRace(code) {
   const my = (mp = newSession('guest', code));
   $('lbStart').disabled = true; $('lbStart').textContent = 'Connecting…';
   lbStatus('Connecting to your friend…');
-  my.joinTimer = setTimeout(() => { if (mp === my && !my.open) failJoin("Couldn't connect to your friend. One of you may be on a network that blocks direct connections (some offices, universities and mobile networks do). Try another network, such as home Wi-Fi or a phone hotspot."); }, 25000);
-  let Peer; try { Peer = await loadPeerLib(); } catch (e) { if (mp === my) failJoin("Couldn't load the connection code. Check your internet connection, then try again."); return; }
-  if (mp !== my) return;
+  my.joinTimer = setTimeout(() => { if (mp === my && !my.open) failJoin(TXT_BLOCKED); }, 25000);
+  openGuestRelay(my); // ready in the background, in case the direct route doesn't work
+  if (!TRY_DIRECT) { guestUseRelay(my); return; }
+  my.directTimer = setTimeout(() => guestUseRelay(my), DIRECT_WAIT);
+  let Peer; try { Peer = await loadPeerLib(); } catch (e) { guestUseRelay(my); return; }
+  if (mp !== my || my.open || my.wantRelay) return;
   const peer = new Peer({ debug: 0 }); my.peer = peer;
-  peer.on('open', () => { if (mp === my && !my.conn) attachConn(my, peer.connect(ID_PREFIX + code, { reliable: true, serialization: 'json' })); });
-  peer.on('error', (err) => {
-    if (mp !== my || my.open) return;
-    failJoin(err.type === 'peer-unavailable' ? "Couldn't find that race. Your friend may have closed the page, or the link is old. Ask them for a new link." : netErrorText(err));
+  peer.on('open', () => {
+    if (mp !== my || my.open || my.wantRelay || my.dconn) return;
+    const conn = (my.dconn = peer.connect(ID_PREFIX + code, { reliable: true, serialization: 'json' }));
+    conn.on('open', () => {
+      if (mp !== my || my.open || my.wantRelay) { conn.close(); return; }
+      linkUp(my, conn, 'direct');
+      const r = my.relay; my.relay = null; r?.close(); // connected directly: the relay isn't needed
+    });
+    conn.on('data', (d) => { if (mp === my && my.conn === conn) onNet(d); });
+    conn.on('close', () => { if (mp === my && my.conn === conn) peerLost(); });
   });
+  peer.on('error', () => { if (mp === my && !my.open) guestUseRelay(my); }); // no direct route: go through the relay now
+}
+function openGuestRelay(my) {
+  const r = new RelayLink(my.code, 'guest');
+  my.relay = r;
+  r.on('room', () => guestRelayCheck(my));
+  r.on('peer', () => { if (mp !== my || my.relay !== r) return; if (!r.peer && my.open && my.via === 'relay') peerLost(); else guestRelayCheck(my); });
+  r.on('data', (d) => { if (mp === my && my.relay === r && my.via === 'relay') onNet(d); });
+  r.on('close', () => {
+    if (mp !== my || my.relay !== r) return;
+    if (my.open && my.via === 'relay') peerLost();
+    else if (!my.open && my.wantRelay) failJoin(r.full ? TXT_FULL : TXT_BLOCKED);
+  });
+}
+// switch from the direct try to the relay
+function guestUseRelay(my) {
+  if (mp !== my || my.open || my.wantRelay) return;
+  my.wantRelay = true; clearTimeout(my.directTimer);
+  try { my.dconn?.close(); } catch (e) { /* gone */ } try { my.peer?.destroy(); } catch (e) { /* gone */ }
+  my.dconn = null; my.peer = null;
+  if (!my.relay || my.relay.dead) { failJoin(my.relay?.full ? TXT_FULL : TXT_BLOCKED); return; }
+  lbStatus('Connecting through the relay server…');
+  my.noHostTimer = setTimeout(() => { if (mp === my && !my.open) failJoin(my.relay?.ready ? TXT_NOT_FOUND : TXT_BLOCKED); }, 8000);
+  guestRelayCheck(my);
+}
+function guestRelayCheck(my) {
+  if (mp !== my || my.open || !my.wantRelay || !my.relay || !my.relay.ready || !my.relay.peer) return;
+  linkUp(my, my.relay, 'relay');
 }
 function failJoin(text) {
   if (!mp) return;
@@ -1614,18 +1716,13 @@ function leaveFriend() {
 }
 
 // ---- both ----
-function attachConn(my, conn) {
-  my.conn = conn;
-  conn.on('open', () => {
-    if (mp !== my || my.conn !== conn) return;
-    my.open = true; my.lastRecv = performance.now(); clearTimeout(my.joinTimer);
-    send({ t: 'hello', v: PROTO, name: myName });
-    if (my.role === 'host') sendLobby();
-    clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
-  });
-  conn.on('data', (d) => { if (mp === my && my.conn === conn) onNet(d); });
-  conn.on('close', () => { if (mp === my && my.conn === conn) peerLost(); });
-  conn.on('error', () => { if (mp === my && my.conn === conn && !my.open && my.role === 'guest') failJoin('The connection to your friend failed. Please try again.'); });
+// the two players can now talk, directly or through the relay
+function linkUp(my, conn, via) {
+  my.conn = conn; my.via = via; my.open = true; my.lastRecv = performance.now();
+  clearTimeout(my.joinTimer); clearTimeout(my.directTimer); clearTimeout(my.noHostTimer);
+  send({ t: 'hello', v: PROTO, name: myName });
+  if (my.role === 'host') sendLobby();
+  clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
 }
 function send(msg) { if (mp && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } }
 function netTick(my) {
@@ -1635,9 +1732,12 @@ function netTick(my) {
 }
 function mpClose(sayBye) {
   const my = mp; if (!my) return;
-  mp = null; clearInterval(my.pingTimer); clearTimeout(my.joinTimer);
+  mp = null; clearInterval(my.pingTimer); for (const t of [my.joinTimer, my.directTimer, my.noHostTimer]) clearTimeout(t);
   if (sayBye && my.open) try { my.conn.send({ t: 'bye' }); } catch (e) { /* closing */ }
-  setTimeout(() => { try { my.conn?.close(); } catch (e) { /* gone */ } try { my.peer?.destroy(); } catch (e) { /* gone */ } }, sayBye ? 250 : 0);
+  setTimeout(() => {
+    for (const c of [my.conn, my.dconn, my.relay]) try { c?.close(); } catch (e) { /* gone */ }
+    try { my.peer?.destroy(); } catch (e) { /* gone */ }
+  }, sayBye ? 250 : 0);
 }
 // the other player closed the page, lost their connection, or left
 function peerLost() {
@@ -1653,8 +1753,8 @@ function peerLost() {
   }
   if (my.role === 'host') {
     // keep the link working so the same friend, or someone else, can join again
-    clearInterval(my.pingTimer); try { my.conn?.close(); } catch (e) { /* gone */ }
-    Object.assign(my, { open: false, conn: null, hello: false, friendName: '', inRace: false });
+    clearInterval(my.pingTimer); if (my.conn !== my.relay) try { my.conn?.close(); } catch (e) { /* gone */ } // the relay line stays open
+    Object.assign(my, { open: false, conn: null, via: null, hello: false, friendName: '', inRace: false });
     if (state !== 'lobby') showLobby('host');
     refreshLobby();
     if (wasOpen) lbStatus(`${who} left. They can open the same link to come back, or you can send it to someone else.`);
@@ -1671,7 +1771,7 @@ function onNet(d) {
   switch (d.t) {
     case 's': applyStates(d); break;
     case 'ping': send({ t: 'pong', s: d.s }); break;
-    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) my.lag = clamp(my.lag * 0.7 + rtt * 0.15, 0, 0.25); break; }
+    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) my.lag = clamp(my.lag * 0.7 + rtt * 0.15, 0, 0.35); break; }
     case 'hello':
       if (d.v !== PROTO) { send({ t: 'version' }); lbStatus("Your friend's page is a different version of the game. Both of you, please reload the page.", true); break; }
       my.hello = true; my.friendName = cleanName(d.name); applyNames(); refreshLobby(); break;
