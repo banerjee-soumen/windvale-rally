@@ -225,6 +225,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
           <button type="button" role="radio" id="tk-alpine" aria-checked="false">Alps</button>
         </div>
       </div>
+      <div class="optrow"><span class="optlbl">Weather</span>
+        <div class="seg pills" role="radiogroup" aria-label="Weather">
+          <button type="button" role="radio" id="wx-clear" aria-checked="true">Clear</button>
+          <button type="button" role="radio" id="wx-rain" aria-checked="false">Rain</button>
+          <button type="button" role="radio" id="wx-snow" aria-checked="false">Snow</button>
+        </div>
+      </div>
       <div class="optrow"><span class="optlbl">Rivals</span>
         <div class="seg pills" role="radiogroup" aria-label="How fast the rivals drive">
           <button type="button" role="radio" id="d0" aria-checked="false">Easy</button>
@@ -404,7 +411,10 @@ const TRACK_Q = new URLSearchParams(location.search).get('track') || '';
 const TRACK_KEY = Object.keys(TRACKS).find((k) => k === TRACK_Q || TRACKS[k].url === TRACK_Q) || 'windvale'; // ?track=spa, or an old ?track=ardenwood
 const TRACK = TRACKS[TRACK_KEY];
 // grip and drag of the surfaces. Tarmac grips harder and brakes shorter; its grass is slick; the car carries a little downforce
-const BEST_KEY = TRACK.id === 'windvale' ? 'windvale.best' : `windvale.best.${TRACK.id}`;
+// the weather, picked in the menu (the page reloads with ?weather=rain or ?weather=snow, kept in links sent to friends)
+const WEATHERS = ['clear', 'rain', 'snow'], WEATHER_Q = new URLSearchParams(location.search).get('weather');
+const WEATHER = WEATHERS.includes(WEATHER_Q) ? WEATHER_Q : 'clear', WET = WEATHER === 'rain', SNOWING = WEATHER === 'snow';
+const BEST_KEY = (TRACK.id === 'windvale' ? 'windvale.best' : `windvale.best.${TRACK.id}`) + (WEATHER === 'clear' ? '' : `.${WEATHER}`);
 // On the street circuit, worn town tarmac grips a little less than a race track, and wet-looking cobbles less again.
 // The mountain road grips like the town streets; its verges are grass, but up near the top they are snow (muSnow)
 const SURF = TRACK.alpine
@@ -414,12 +424,18 @@ const SURF = TRACK.alpine
   : TRACK.tarmac
   ? { mu: 1.2, muCob: 1.2, muKerb: 1.02, muOff: 0.62, crr: 9, crrOff: 4, brake: 1.4, down: 0.55, vmax: 58, decel: 8.5 }
   : { mu: 1.0, muCob: 1.0, muKerb: 1.0, muOff: 0.8, crr: 12, crrOff: 3.5, brake: 1.15, down: 0, vmax: 50, decel: 6.5 };
+// rain: less grip everywhere, wet kerbs, cobbles and grass worst, and longer braking. Snow: much less grip, longer braking
+// still. (The rivals plan their speeds from these, so they slow down for the weather too)
+if (WET) Object.assign(SURF, { mu: SURF.mu * 0.82, muCob: SURF.muCob * 0.74, muKerb: SURF.muKerb * 0.7, muOff: SURF.muOff * 0.75, brake: SURF.brake * 0.85, decel: SURF.decel * 0.82, muSnow: (SURF.muSnow ?? 0.4) * 0.9 });
+if (SNOWING) Object.assign(SURF, { mu: SURF.mu * 0.6, muCob: SURF.muCob * 0.55, muKerb: SURF.muKerb * 0.55, muOff: Math.min(SURF.muOff, 0.42), brake: SURF.brake * 0.65, decel: SURF.decel * 0.6, muSnow: 0.36 });
 
 /* ============================== world constants ============================== */
 const G = 9.81, HALF = TRACK.half, GRID = TRACK.grid, GN = Math.round((2 * HALF) / GRID) + 1;
 const HW = TRACK.hw, LAPS = TRACK.laps, DT = 1 / 180;
 // the sky: a clear day, or on the mountain pass a sunset (warm haze on the horizon, the sun low in the south-west)
-const SKY_TOP = TRACK.alpine ? 0x4b5f9f : 0x4a9fe2, SKY_HOR = TRACK.alpine ? 0xf4b88c : 0xd8edf9, FOG_NEAR = TRACK.alpine ? 190 : 170, FOG_FAR = TRACK.alpine ? 1650 : 1500;
+// (in rain or snow: a grey sky, the mist much closer, and no sun to be seen)
+const SKY_TOP = WET ? 0x7d8996 : SNOWING ? 0xa9b5c1 : TRACK.alpine ? 0x4b5f9f : 0x4a9fe2, SKY_HOR = WET ? 0xb0b9c2 : SNOWING ? 0xdfe5ea : TRACK.alpine ? 0xf4b88c : 0xd8edf9;
+const FOG_NEAR = WET ? 70 : SNOWING ? 50 : TRACK.alpine ? 190 : 170, FOG_FAR = WET ? 780 : SNOWING ? 620 : TRACK.alpine ? 1650 : 1500;
 
 /* ============================== the track ============================== */
 const CTRL = [[0,-200],[150,-210],[260,-170],[300,-80],[260,10],[180,40],[150,110],[200,180],[290,210],[310,290],[240,320],[120,290],[0,250],[-120,280],[-240,260],[-300,180],[-280,80],[-200,30],[-230,-60],[-290,-130],[-250,-210],[-130,-220]];
@@ -482,7 +498,7 @@ if (TRACK.tarmac && !TRACK.alpine) {
 // edge (its wheels then just reach the edge), but no nearer than 1.3 m to it beside a kerb, so it stays off the kerb, which
 // has less grip than the road; on loose gravel, 1.2 m from the edge; and near the top of the pass, where the verges are snow
 // (very little grip), 1.4 m from it. The limit changes gently along the road (5 cm a metre at most), so a path along it has no kinks
-const EDGE_L = new Float32Array(N), EDGE_R = new Float32Array(N), EDGE_GAP = TRACK.tarmac ? 0.8 : 1.2;
+const EDGE_L = new Float32Array(N), EDGE_R = new Float32Array(N), EDGE_GAP = (TRACK.tarmac ? 0.8 : 1.2) + (SNOWING ? 0.6 : WET ? 0.2 : 0); // (more room in rain and snow)
 for (let i = 0; i < N; i++) {
   const gap = TRACK.alpine && pts[i].y > 72 ? 1.4 : EDGE_GAP;
   EDGE_L[i] = KERB[i] & 1 ? HW - 1.3 : HW - gap; EDGE_R[i] = KERB[i] & 2 ? HW - 1.3 : HW - gap;
@@ -914,9 +930,11 @@ scene.fog = new THREE.Fog(SKY_HOR, FOG_NEAR, FOG_FAR);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 5000);
 
 // daylight; or at sunset a low, warm sun in the south-west and a soft lavender sky light
-const hemi = TRACK.alpine ? new THREE.HemisphereLight(0xd3c8ee, 0x6f6446, 1.05) : new THREE.HemisphereLight(0xe2f2ff, 0x5f8040, 1.25); scene.add(hemi);
-const SUN_DIR = TRACK.alpine ? new THREE.Vector3(-0.62, 0.34, 0.62).normalize() : new THREE.Vector3(-0.45, 0.78, -0.33).normalize();
-const sun = new THREE.DirectionalLight(TRACK.alpine ? 0xffc28a : 0xfff1d8, TRACK.alpine ? 2.4 : 2.5);
+// (rain and snow: soft light from the whole grey sky, and a weak, cool sun)
+const OVERCAST = WET || SNOWING, SUNSET = TRACK.alpine && !OVERCAST;
+const hemi = WET ? new THREE.HemisphereLight(0xdfe6ee, 0x66705e, 1.7) : SNOWING ? new THREE.HemisphereLight(0xf3f6f9, 0xc2c9cf, 1.75) : SUNSET ? new THREE.HemisphereLight(0xd3c8ee, 0x6f6446, 1.05) : new THREE.HemisphereLight(0xe2f2ff, 0x5f8040, 1.25); scene.add(hemi);
+const SUN_DIR = SUNSET ? new THREE.Vector3(-0.62, 0.34, 0.62).normalize() : new THREE.Vector3(-0.45, 0.78, -0.33).normalize();
+const sun = new THREE.DirectionalLight(OVERCAST ? 0xe9eef4 : SUNSET ? 0xffc28a : 0xfff1d8, WET ? 0.85 : SNOWING ? 1.0 : SUNSET ? 2.4 : 2.5);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 420 });
 sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
@@ -979,16 +997,16 @@ function addObstacle(x, z, r) { const k = Math.floor(x / OBS_CELL) * 4096 + Math
 /* ============================== sky ============================== */
 {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { top: { value: rawCol(SKY_TOP) }, hor: { value: rawCol(SKY_HOR) }, sunDir: { value: SUN_DIR }, glow: { value: TRACK.alpine ? 1 : 0 } },
+    uniforms: { top: { value: rawCol(SKY_TOP) }, hor: { value: rawCol(SKY_HOR) }, sunDir: { value: SUN_DIR }, glow: { value: SUNSET ? 1 : 0 }, disc: { value: OVERCAST ? 0 : 1 } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform float glow; varying vec3 vDir;
+    fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform float glow; uniform float disc; varying vec3 vDir;
       void main(){ vec3 d = normalize(vDir); float y = d.y;
         vec3 col = mix(hor, top, pow(smoothstep(-0.02, 0.55, y), 0.75));
         float s = max(dot(d, sunDir), 0.0);
         // at sunset: an orange glow round the low sun, strongest near the horizon, and a bigger golden sun
         col = mix(col, vec3(1.0, 0.62, 0.36), glow * pow(s, 4.0) * 0.6 * (1.0 - smoothstep(0.0, 0.5, y)));
-        col = mix(col, glow > 0.5 ? vec3(1.0, 0.86, 0.6) : vec3(1.0, 0.98, 0.9), smoothstep(glow > 0.5 ? 0.9984 : 0.9993, glow > 0.5 ? 0.9989 : 0.9996, s));
-        col += vec3(1.0, 0.9, 0.7) * pow(s, 18.0) * 0.22;
+        col = mix(col, glow > 0.5 ? vec3(1.0, 0.86, 0.6) : vec3(1.0, 0.98, 0.9), disc * smoothstep(glow > 0.5 ? 0.9984 : 0.9993, glow > 0.5 ? 0.9989 : 0.9996, s));
+        col += vec3(1.0, 0.9, 0.7) * pow(s, 18.0) * 0.22 * disc;
         gl_FragColor = vec4(col, 1.0); }`,
     side: THREE.BackSide, depthWrite: false, fog: false,
   });
@@ -1030,6 +1048,8 @@ const terrain = (() => {
     if (OLD && OLD[k] > 0) t.lerp(fbm(x / 7, z / 7, 2) > 0.05 ? cPave : cPave2, OLD[k]);
     if (TRACK.street && tt >= 0 && ZONE[tt] === 0) t.lerp(cPave, smooth(WALL_IN + 5.5, WALL_IN + 4.2, d));
     else if (d < HW + 4) t.lerp(tt >= 0 && SNOWY[tt] ? cSnow : TRACK.tarmac ? cVerge : cDirt, smooth(HW + 4, HW + 0.4, d) * 0.85);
+    if (WET) t.multiplyScalar(0.84); // wet ground is darker
+    else if (SNOWING && dw > 0.3) t.lerp(cSnow, smooth(0.62, 0.86, ny) * 0.9); // snow lies on all but the steepest slopes
     col[k * 3] = t.r; col[k * 3 + 1] = t.g; col[k * 3 + 2] = t.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -1043,6 +1063,7 @@ const terrain = (() => {
 })();
 
 /* ============================== road ============================== */
+const SNOW_C = new THREE.Color(0xf2f5f7), snowy = (c, k = 0.5) => (SNOWING ? c.clone().lerp(SNOW_C, k) : c); // a colour under a dusting of snow
 {
   const C = (h) => new THREE.Color(h);
   let OFFS, RC;
@@ -1063,7 +1084,10 @@ const terrain = (() => {
       const x = TX[i] + NX[i] * OFFS[j], z = TZ[i] + NZ[i] * OFFS[j], k = (i * M + j) * 3;
       pos[k] = x; pos[k + 1] = heightAt(x, z) + (j === 0 || j === M - 1 ? 0.03 : 0.09); pos[k + 2] = z;
       t.copy(RC[j]); if ((j === 0 && WALL[i] & 2) || (j === M - 1 && WALL[i] & 1)) t.setHex(0xa39b8a); // a stone gutter along walls
-      t.offsetHSL(0, 0, v); col[k] = t.r; col[k + 1] = t.g; col[k + 2] = t.b;
+      t.offsetHSL(0, 0, v);
+      if (WET) t.multiplyScalar(0.7); // a wet road is dark
+      else if (SNOWING) t.lerp(SNOW_C, j === 0 || j === M - 1 ? 0.92 : j === 1 || j === M - 2 ? 0.65 : 0.22); // snow along its edges, slush between
+      col[k] = t.r; col[k + 1] = t.g; col[k + 2] = t.b;
     }
   }
   const idx = []; for (let i = 0; i < N; i++) { const i2 = W(i + 1); for (let j = 0; j < M - 1; j++) { const a = i * M + j, b = a + 1, c = i2 * M + j, d = c + 1; idx.push(a, c, b, b, c, d); } }
@@ -1073,7 +1097,7 @@ const terrain = (() => {
 }
 // kerbs: red and cream stripes about a metre long, slightly raised with a rounded top
 if (TRACK.tarmac) {
-  const pos = [], col = [], red = new THREE.Color(0xd5533a), cream = new THREE.Color(0xf4eedb);
+  const pos = [], col = [], red = snowy(new THREE.Color(0xd5533a), 0.6).multiplyScalar(WET ? 0.75 : 1), cream = snowy(new THREE.Color(0xf4eedb), 0.6).multiplyScalar(WET ? 0.75 : 1);
   const across = [[KERB_IN, 0.11], [KERB_IN + KERB_W * 0.45, 0.17], [KERB_IN + KERB_W, 0.05]]; // [distance from centre, height above ground]
   for (const [bit, side] of [[1, 1], [2, -1]]) {
     for (let i = 0; i < N; i++) {
@@ -1175,6 +1199,10 @@ function geoInto(B, geo, m, col) {
   g.dispose();
 }
 function bufGeo(B) {
+  if (SNOWING && !B.snowed) { // snow settles on every surface facing up: roofs, wall tops, ledges
+    B.snowed = true;
+    for (let i = 0; i < B.nor.length; i += 3) { const ny = B.nor[i + 1]; if (ny > 0.5) { const k = Math.min(1, (ny - 0.5) / 0.3) * 0.88; B.col[i] += (0.95 - B.col[i]) * k; B.col[i + 1] += (0.97 - B.col[i + 1]) * k; B.col[i + 2] += (1 - B.col[i + 2]) * k; } }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3));
   if (B.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2));
@@ -1204,7 +1232,7 @@ if (TRACK.street) {
     }
   });
   cobTex.wrapS = cobTex.wrapT = THREE.RepeatWrapping; cobTex.anisotropy = 8;
-  const LAT = [-HW, -HW + 0.5, -HW * 0.5, 0, HW * 0.5, HW - 0.5, HW], TEX = 2, B = newBuf(), edge = C3(0xc9c2b6), mid = C3(0xffffff);
+  const LAT = [-HW, -HW + 0.5, -HW * 0.5, 0, HW * 0.5, HW - 0.5, HW], TEX = 2, B = newBuf(), edge = C3(WET ? 0x8f8a82 : 0xc9c2b6), mid = C3(WET ? 0xb4b4b4 : 0xffffff);
   for (let i = 0; i < N; i++) {
     const j = W(i + 1); if (!COB[i] || !COB[j]) continue;
     const P = (q, l) => { const x = TX[q] + NX[q] * l, z = TZ[q] + NZ[q] * l; return [x, heightAt(x, z) + 0.1, z]; };
@@ -1696,7 +1724,7 @@ if (TRACK.street) {
     const crownG = merge([[blob(2.3, 0, 4.4, 0, 1, 0.85, 1, 0)], [blob(1.6, 1.15, 3.7, 0.45, 1, 0.85, 1, 1)], [blob(1.7, -0.95, 3.9, -0.55, 1, 0.85, 1, 2)], [blob(1.45, 0.2, 5.5, -0.2, 1, 0.9, 1, 3)]]);
     const leaf = [0x6fb14a, 0x5ba243, 0x86c050, 0x7bb84d].map(C3), trees = [...ringTrees, ...parkTrees];
     instanced(trunkG, toon(0x8a6142), trees, null, outlineMat(0.05, 0x2b2118));
-    instanced(crownG, toon(0xffffff), trees, () => pick(leaf), outlineMat(0.07, 0x1e3a1c));
+    instanced(crownG, toon(0xffffff), trees, () => snowy(pick(leaf)), outlineMat(0.07, 0x1e3a1c));
   }
 
   /* ---- suburbs: two-storey houses with gardens and white fences, and a village church with an onion dome ---- */
@@ -2202,12 +2230,12 @@ if (TRACK.alpine) {
   const leafCols = [0x6fb14a, 0x5ba243, 0x86c050, 0x9cc54c, 0x7bb84d].map((h) => new THREE.Color(h));
   const autumn = [0xe3a83c, 0xd9773a, 0xf0c95a].map((h) => new THREE.Color(h));
   instanced(trunkG, toon(0x8a6142), broad, null, outlineMat(0.05, 0x2b2118));
-  instanced(crownG, toon(0xffffff), broad, () => (rng() < 0.07 ? autumn[(rng() * 3) | 0] : leafCols[(rng() * 5) | 0]), outlineMat(0.07, 0x1e3a1c));
+  instanced(crownG, toon(0xffffff), broad, () => snowy(rng() < 0.07 ? autumn[(rng() * 3) | 0] : leafCols[(rng() * 5) | 0]), outlineMat(0.07, 0x1e3a1c));
   const ptrunkG = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6).translate(0, 1.3, 0);
   const pineG = merge([[new THREE.ConeGeometry(2.3, 3.4, 9), M4(0, 3.0)], [new THREE.ConeGeometry(1.8, 3.0, 9), M4(0, 4.8)], [new THREE.ConeGeometry(1.2, 2.6, 9), M4(0, 6.4)]]);
   const pineCols = [0x3f7f4f, 0x4a8a55, 0x356f48, 0x52935b].map((h) => new THREE.Color(h));
   instanced(ptrunkG, toon(0x6e4b33), pine, null, outlineMat(0.05, 0x2b2118));
-  instanced(pineG, toon(0xffffff), pine, () => pineCols[(rng() * 4) | 0], outlineMat(0.07, 0x15301c));
+  instanced(pineG, toon(0xffffff), pine, () => snowy(pineCols[(rng() * 4) | 0], 0.45), outlineMat(0.07, 0x15301c));
 
   // rocks: a few close to the road (things to hit), the rest as boulders in the fields
   const rocks = [];
@@ -2234,7 +2262,7 @@ if (TRACK.alpine) {
 
   // flowers
   const flowers = [];
-  for (let n = 0, t4 = 0; n < 2600 && t4 < 20000; t4++) {
+  for (let n = 0, t4 = 0; n < (SNOWING ? 0 : 2600) && t4 < 20000; t4++) { // (none under snow)
     const i = (rng() * N) | 0, side = rng() < 0.5 ? -1 : 1, off = side * (HW + (TRACK.tarmac ? 2.6 : 1.5) + Math.pow(rng(), 1.4) * 34);
     const x = TX[i] + NX[i] * off + rr(-2, 2), z = TZ[i] + NZ[i] * off + rr(-2, 2); if (distAt(x, z) < HW + (TRACK.tarmac ? 2 : 1) || keepClear(x, z)) continue;
     const h = heightAt(x, z); if (h < waterY(x, z) + 0.6) continue; const s = rr(0.8, 1.3);
@@ -2248,7 +2276,7 @@ if (TRACK.alpine) {
 
 // grass blades that sway in the wind
 {
-  const COUNT = TRACK.tarmac ? 76000 : 64000;
+  const COUNT = SNOWING ? 0 : TRACK.tarmac ? 76000 : 64000; // (none under snow)
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.075, 0, 0, 0.075, 0, 0, -0.045, 0.3, 0, 0.045, 0.3, 0, 0, 0.64, 0]), 3));
   geo.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 4]);
@@ -2264,7 +2292,7 @@ if (TRACK.alpine) {
   geo.setAttribute('iPar', new THREE.InstancedBufferAttribute(iPar.slice(0, n * 3), 3));
   geo.instanceCount = n;
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: TIME, cBase: { value: rawCol(0x4c8c34) }, cTip: { value: rawCol(0xa6d668) }, cTip2: { value: rawCol(0xc8df78) }, ...FOGU },
+    uniforms: { uTime: TIME, cBase: { value: rawCol(WET ? 0x3e7a2b : 0x4c8c34) }, cTip: { value: rawCol(WET ? 0x8cc25a : 0xa6d668) }, cTip2: { value: rawCol(WET ? 0xa9c866 : 0xc8df78) }, ...FOGU },
     vertexShader: `attribute vec3 iPos; attribute vec3 iPar; uniform float uTime; varying float vH; varying float vD; varying float vVar; varying float vWave;
       void main(){
         float c = cos(iPar.x), s = sin(iPar.x);
@@ -2377,7 +2405,7 @@ if (!TRACK.street && !TRACK.alpine) for (const [f, lat] of [[0.12, HW + 34], [0.
     for (let i = 0; i < p.count; i++) {
       const y = (p.getY(i) + h / 2) / h; const j = 1 + 0.12 * Math.sin(p.getX(i) * 0.05 + k) * Math.cos(p.getZ(i) * 0.04);
       p.setXYZ(i, p.getX(i) * j + Math.cos(a) * d, p.getY(i) + h / 2 - 30, p.getZ(i) * j + Math.sin(a) * d);
-      const sl = TRACK.alpine ? 0.42 : 0.66; // the snow line, as a share of the height
+      const sl = SNOWING ? 0.22 : TRACK.alpine ? 0.42 : 0.66; // the snow line, as a share of the height
       t.set(0x6f9378).lerp(new THREE.Color(0x8d93a0), smooth(0.25, 0.55, y)).lerp(new THREE.Color(0xf4f7fa), smooth(sl, sl + 0.06, y));
       c[i * 3] = t.r; c[i * 3 + 1] = t.g; c[i * 3 + 2] = t.b;
     }
@@ -2388,7 +2416,7 @@ if (!TRACK.street && !TRACK.alpine) for (const [f, lat] of [[0.12, HW + 34], [0.
   const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); mg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   scene.add(new THREE.Mesh(mg, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex })));
 
-  const cloudMat = toon(0xffffff, { emissive: 0x8a9db0, emissiveIntensity: 0.55, fog: false });
+  const cloudMat = OVERCAST ? toon(WET ? 0x9ba4ae : 0xe8edf1, { emissive: WET ? 0x59626c : 0x9ca8b4, emissiveIntensity: 0.45 }) : toon(0xffffff, { emissive: 0x8a9db0, emissiveIntensity: 0.55, fog: false });
   const clouds = [];
   for (let k = 0; k < 26; k++) {
     const list = []; const n = 5 + ((rng() * 5) | 0);
@@ -2419,6 +2447,38 @@ const points = new THREE.Points(pGeo, new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
 }));
 points.frustumCulled = false; points.renderOrder = 3; scene.add(points);
+// rain (thin streaks) or snow (soft flakes) falling in a box that travels with the camera: each drop's place is worked out
+// on the graphics card from a fixed random seed and the time, wrapped round the camera, so nothing is moved by hand
+if (WET || SNOWING) {
+  const n = WET ? 9000 : 7000, BX = WET ? 64 : 56, BY = WET ? 34 : 30, per = WET ? 2 : 1;
+  const seed = new Float32Array(n * per * 3), vend = new Float32Array(n * per);
+  for (let i = 0; i < n; i++) { const a = Math.random(), b = Math.random(), c = Math.random(); for (let v = 0; v < per; v++) { const k = i * per + v; seed[k * 3] = a; seed[k * 3 + 1] = b; seed[k * 3 + 2] = c; vend[k] = v; } }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * per * 3), 3)); geo.setAttribute('seed', new THREE.BufferAttribute(seed, 3)); geo.setAttribute('vend', new THREE.BufferAttribute(vend, 1));
+  const uni = { uTime: TIME, uCam: { value: new THREE.Vector3() }, uScale: P_SCALE };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: uni,
+    vertexShader: `attribute vec3 seed; attribute float vend; uniform float uTime; uniform vec3 uCam; uniform float uScale; varying float vA;
+      void main(){
+        vec3 box = vec3(${BX.toFixed(1)}, ${BY.toFixed(1)}, ${BX.toFixed(1)});
+        vec3 vel = ${WET ? 'vec3(1.6, -13.0, 0.8)' : 'vec3(0.6, -1.3, 0.3)'};
+        vec3 p = seed * box + vel * uTime;
+        ${SNOWING ? 'p.x += sin(uTime * 1.1 + seed.y * 40.0) * 0.7; p.z += cos(uTime * 0.9 + seed.x * 40.0) * 0.7;' : ''}
+        vec3 lo = uCam - box * 0.5; p = mod(p - lo, box) + lo;
+        ${WET ? 'p -= normalize(vel) * 0.9 * vend;' : ''}
+        vec4 mv = viewMatrix * vec4(p, 1.0); float d = -mv.z;
+        vA = smoothstep(0.5, 2.5, d) * (1.0 - smoothstep(${(BX * 0.3).toFixed(1)}, ${(BX * 0.5).toFixed(1)}, d));
+        gl_Position = projectionMatrix * mv;
+        ${SNOWING ? 'gl_PointSize = clamp(0.11 * uScale / max(d, 0.1), 1.0, 14.0);' : ''}
+      }`,
+    fragmentShader: WET ? `varying float vA; void main(){ gl_FragColor = vec4(0.82, 0.87, 0.93, 0.45 * vA); }`
+      : `varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q); if (r > 0.5) discard; gl_FragColor = vec4(0.97, 0.98, 1.0, 0.9 * vA * smoothstep(0.5, 0.25, r)); }`,
+    transparent: true, depthWrite: false,
+  });
+  const fall = WET ? new THREE.LineSegments(geo, mat) : new THREE.Points(geo, mat);
+  fall.frustumCulled = false; fall.renderOrder = 4; scene.add(fall);
+  spinners.push(() => uni.uCam.value.copy(camera.position));
+}
 const PT = {
   dust: { col: rawCol(0xd9c49b), life: 1.2, s0: 0.8, s1: 2.8, a: 0.45, grav: -0.4, drag: 1.6, spread: 1.2 },
   trail: { col: rawCol(0xdccaa3), life: 0.9, s0: 0.6, s1: 2.0, a: 0.3, grav: -0.3, drag: 1.8, spread: 0.8 },
@@ -2430,6 +2490,9 @@ const PT = {
   dmgLight: { col: rawCol(0xcbc6bc), life: 1.8, s0: 0.9, s1: 3.8, a: 0.62, grav: -0.9, drag: 0.7, spread: 0.5 },
   dmgDark: { col: rawCol(0x4f4a45), life: 2.3, s0: 1.1, s1: 4.8, a: 0.66, grav: -1.1, drag: 0.6, spread: 0.6 },
   ember: { col: rawCol(0xff8a3a), life: 0.5, s0: 0.28, s1: 0.1, a: 1, grav: 3, drag: 0.8, spread: 1.2 },
+  // thrown up by the tyres: spray off a wet road, powder off snow
+  spray: { col: rawCol(0xdbe3ea), life: 0.7, s0: 0.6, s1: 2.6, a: 0.36, grav: -0.2, drag: 2.2, spread: 0.9 },
+  powder: { col: rawCol(0xf6f8fa), life: 0.9, s0: 0.5, s1: 2.2, a: 0.5, grav: -0.1, drag: 1.8, spread: 1.0 },
 };
 const parts = Array.from({ length: MAXP }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, T: PT.dust }));
 let pNext = 0;
@@ -2838,7 +2901,7 @@ function playerTarget(c, dt) {
   return c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45);
 }
 // racecraft: how keen each difficulty is to try a pass at a corner, to defend one, and how much later it brakes when attacking
-const OFF_SKILL = TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes
+const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes (less in rain, less again in snow)
 const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.35, 0.6, 0.8, 0.9], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
 // a rival's plan for the next corner: c.tac is 0 (just race), 1 (attack: pass on side c.tacSide), 2 (defend: cover the inside)
 // or 3 (pass on a straight). It holds that plan until the corner's middle is behind it
@@ -2877,7 +2940,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     if (rng() < ATTACK_CHANCE[difficulty]) {
       const covered = ahead.lat * C.ins > RL_LIM * 0.45; // they are already on the inside
       const fast = limits(-1, sk)[C.apex] > 25;
-      if (!covered) { c.tac = 1; c.tacSide = C.ins; } else if (fast && !TRACK.alpine) { c.tac = 1; c.tacSide = -C.ins; } // (round the outside: not on the narrow mountain road)
+      if (!covered) { c.tac = 1; c.tacSide = C.ins; } else if (fast && !TRACK.alpine && !SNOWING) { c.tac = 1; c.tacSide = -C.ins; } // (round the outside: not on the narrow mountain road, nor in snow)
       if (c.tac) c.tacC = cid;
     }
   }
@@ -2944,7 +3007,7 @@ function aiTarget(c, dt) {
   // road (to pass or defend), or well off the line, also no faster than the fixed lanes allow, where it is and where it is
   // heading. And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
   // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
-  const sk = sk0 * (c.tac === 1 ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(-1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
+  const sk = sk0 * (c.tac === 1 && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(-1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
   const off = offNow > 0.6 || offAim > 0.6, lanes = !plan.onLine || offNow > 2.5, skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
   const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
   let vt = 1e9;
@@ -3012,7 +3075,9 @@ function resetRace() {
     Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
     c.dev = c.slot.lane - RL[W(-c.slot.back)]; c.hold = c.slot.lane; c.gridHold = !c.human; // rivals start by holding their grid lane
     c.marks.fill(0); c.markK = -1; c.prog = 0;
-    c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty]; c.skillNow = c.skill;
+    c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty];
+    if (c.skill > 1) c.skill = 1 + (c.skill - 1) * (WET ? 0.5 : SNOWING ? 0.4 : 1); // past the grip limit, rivals push less hard in rain and snow (it costs more than it gains)
+    c.skillNow = c.skill;
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
     c.steady = c.isPlayer && coarse; // played on a phone: gentler lift-off and an anti-spin helper (see playerTarget and stepCar)
@@ -3138,6 +3203,7 @@ const SFX = {
       this.engine = this.makeEngine(); this.rival = this.makeEngine();
       const loop = (type, f, q) => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(); return g; };
       this.skid = loop('bandpass', 1500, 2.4); this.gravel = loop('lowpass', 380, 0.7); this.wind = loop('bandpass', 650, 0.45);
+      if (WET) { loop('bandpass', 2600, 0.5).gain.value = 0.09; loop('lowpass', 700, 0.5).gain.value = 0.07; } // the hiss and patter of rain
       // kerb rumble: low noise chopped on and off once per stripe
       const kn = ctx.createBufferSource(); kn.buffer = nb; kn.loop = true; const kf = ctx.createBiquadFilter(); kf.type = 'lowpass'; kf.frequency.value = 320;
       const chop = ctx.createGain(); chop.gain.value = 0.5; const ko = ctx.createOscillator(); ko.type = 'square'; ko.frequency.value = 20; const kd = ctx.createGain(); kd.gain.value = 0.5; ko.connect(kd).connect(chop.gain); ko.start();
@@ -3346,6 +3412,13 @@ for (const id of Object.keys(TRACKS)) $('tk-' + id).addEventListener('click', ()
   if (id === TRACK.id || mp) return;
   const q = new URLSearchParams(location.search); if (id === 'windvale') q.delete('track'); else q.set('track', TRACKS[id].url);
   const qs = q.toString(); $('startBtn').disabled = true; $('startBtn').textContent = 'Building the track…';
+  location.href = location.pathname + (qs ? `?${qs}` : '');
+});
+// picking the weather rebuilds the world too: the page reloads with ?weather=rain or ?weather=snow
+for (const w of WEATHERS) $('wx-' + w).addEventListener('click', () => {
+  if (w === WEATHER || mp) return;
+  const q = new URLSearchParams(location.search); if (w === 'clear') q.delete('weather'); else q.set('weather', w);
+  const qs = q.toString(); $('startBtn').disabled = true; $('startBtn').textContent = 'Changing the weather…';
   location.href = location.pathname + (qs ? `?${qs}` : '');
 });
 $('startBtn').addEventListener('click', startRace);
@@ -3585,10 +3658,10 @@ function onGuestNet(my, g, d) {
       if (g.hello) break;
       const no = (t) => { guestSend(my, g, { t }); setTimeout(() => dropGuest(my, g, false), 500); };
       if (d.v !== PROTO) { no('version'); break; }
-      if (d.track !== TRACK.id) { no('track'); break; }
+      if (d.track !== TRACK.id || (d.weather || 'clear') !== WEATHER) { no('track'); break; } // (same track, same weather)
       const seat = freeSeat(my); if (seat < 0) { no('full'); break; }
       g.seat = seat; g.hello = true; g.name = cleanName(d.name); my.names[seat] = g.name;
-      guestSend(my, g, { t: 'hello', v: PROTO, name: myName, track: TRACK.id });
+      guestSend(my, g, { t: 'hello', v: PROTO, name: myName, track: TRACK.id, weather: WEATHER });
       sendLobby(); refreshLobby(); break;
     }
     case 'name': if (g.hello) { g.name = cleanName(d.name); my.names[g.seat] = g.name; applyNames(); sendLobby(); if (state === 'lobby') refreshLobby(); } break;
@@ -3699,7 +3772,7 @@ function failJoin(text) {
 function linkUp(my, conn, via) {
   my.conn = conn; my.via = via; my.open = true; my.lastRecv = performance.now();
   clearTimeout(my.joinTimer); clearTimeout(my.directTimer); clearTimeout(my.noHostTimer);
-  send({ t: 'hello', v: PROTO, name: myName, track: TRACK.id });
+  send({ t: 'hello', v: PROTO, name: myName, track: TRACK.id, weather: WEATHER });
   clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
 }
 function send(msg) { if (mp && mp.role === 'guest' && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } } // to the host
@@ -3713,7 +3786,7 @@ function onHostNet(d) {
     case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { my.rtt = my.rtt ? my.rtt * 0.7 + rtt * 0.3 : rtt; my.lag = clamp(my.rtt / 2, 0, 0.35); } break; }
     case 'hello':
       if (d.v !== PROTO) { failJoin(TXT_VERSION); break; }
-      if (d.track !== TRACK.id) { failJoin('The host is on a different track. Ask them for a new link.'); break; }
+      if (d.track !== TRACK.id || (d.weather || 'clear') !== WEATHER) { failJoin('The host is on a different track or in different weather. Ask them for a new link.'); break; }
       my.hello = true; my.names[0] = cleanName(d.name); refreshLobby(); break;
     case 'lobby': {
       my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 3); my.dmg = d.dmg === true; my.live = d.live === true;
@@ -3730,7 +3803,7 @@ function onHostNet(d) {
     case 'gone': { const c = ALL[d.id]; if (c && c.active && c.human && c !== player) { showMsg(`${c.name} left the race`, 2.5, 'warn'); dropCar(c); } break; }
     case 'full': failJoin(TXT_FULL); break;
     case 'version': failJoin(TXT_VERSION); break;
-    case 'track': failJoin('The host is on a different track. Ask them for a new link.'); break;
+    case 'track': failJoin('The host is on a different track or in different weather. Ask them for a new link.'); break;
     case 'bye': hostLost(); break;
   }
 }
@@ -4062,9 +4135,11 @@ function carEffects(c, dt, sy, cy, vf, speed) {
   if (!c.onRoad && speed > 4) {
     for (let k = 2; k < 4; k++) {
       const lx = WHEEL_POS[k][0], wx = c.x - sy * 1.4 + cy * lx, wz = c.z - cy * 1.4 - sy * lx;
-      if (Math.random() < dt * speed * 0.9) spawn('dust', wx, c.y + 0.25, wz, c.vx * 0.15, 0.6, c.vz * 0.15);
+      if (Math.random() < dt * speed * 0.9) spawn(WET ? 'spray' : SNOWING ? 'powder' : 'dust', wx, c.y + 0.25, wz, c.vx * 0.15, 0.6, c.vz * 0.15);
       if (Math.random() < dt * speed * 0.8) spawn('grass', wx, c.y + 0.25, wz, -sy * 2 + c.vx * 0.3, 2.5, -cy * 2 + c.vz * 0.3);
     }
+  } else if (OVERCAST && c.onRoad && speed > 9) { // spray off the wet road, or powder off the snow, from the back wheels
+    for (let k = 2; k < 4; k++) if (Math.random() < dt * speed * (WET ? 0.5 : 0.35)) { const lx = WHEEL_POS[k][0]; spawn(WET ? 'spray' : 'powder', c.x - sy * 1.5 + cy * lx, c.y + 0.35, c.z - cy * 1.5 - sy * lx, c.vx * 0.35, 0.8, c.vz * 0.35); }
   } else if (!TRACK.tarmac && c.onRoad && !c.isPlayer && speed > 14 && Math.random() < dt * speed * 0.1) spawn('trail', c.x - sy * 2.4 + rr(-0.8, 0.8), c.y + 0.15, c.z - cy * 2.4, c.vx * 0.1, 0.2, c.vz * 0.1);
   if (c.inWater && speed > 2 && Math.random() < dt * 40) spawn('splash', c.x + rr(-1, 1), waterY(c.x, c.z) + 0.1, c.z + rr(-1, 1), c.vx * 0.3, 3, c.vz * 0.3);
 }
@@ -4147,9 +4222,10 @@ function start(data) {
   if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); }
   enableTilt(false); // (on a phone: listen to the motion sensor; an iPhone asks permission at the first tap)
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked } })); } catch (e) { /* optional */ }
-  $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
+  $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars${WET ? ' · rain' : SNOWING ? ' · snow' : ''}`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
+  for (const w of WEATHERS) $('wx-' + w).setAttribute('aria-checked', String(w === WEATHER));
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
   const m = /^#join=([a-z0-9]{4,12})$/.exec(location.hash);
