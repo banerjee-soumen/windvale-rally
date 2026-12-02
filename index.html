@@ -44,6 +44,9 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 .stats div{display:flex;justify-content:space-between;gap:18px}
 .stats dt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:800;align-self:center}
 .stats dd{margin:0;font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
+.stats div[hidden]{display:none}
+.dbar{display:inline-block;width:70px;height:9px;border-radius:5px;background:rgba(247,240,220,.18);overflow:hidden;vertical-align:middle}
+.dbar i{display:block;height:100%;width:0;border-radius:5px;background:#9fd27a;transition:width .25s}
 #mapWrap{position:absolute;top:calc(14px + var(--sat));right:calc(14px + var(--sar));padding:6px;border-radius:14px}
 #minimap{display:block;width:150px;height:150px}
 #gauge{position:absolute;right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));width:150px;height:150px;border-radius:50%;display:grid;place-items:center}
@@ -145,6 +148,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <div><dt>Lap</dt><dd id="lapTxt">1 / 3</dd></div>
       <div><dt>Time</dt><dd id="timeTxt">0:00.00</dd></div>
       <div><dt>Best lap</dt><dd id="bestTxt">–</dd></div>
+      <div id="dmgRow" hidden><dt>Damage</dt><dd><span class="dbar"><i id="dmgFill"></i></span></dd></div>
     </dl>
   </div>
   <div id="mapWrap" class="panel"><canvas id="minimap" width="220" height="220"></canvas></div>
@@ -185,6 +189,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         </div>
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
+      <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
     </div>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
@@ -227,6 +232,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <p class="info" id="lbRivalsInfo" hidden></p>
       <label class="chk"><input type="checkbox" id="lbAssist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Only affects your own car.</small></span></label>
+      <label class="chk" id="lbDamageRow"><input type="checkbox" id="lbDamage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. Applies to both of you.</small></span></label>
     </div>
     <div class="actions"><button type="button" id="lbStart" class="cta" disabled>Start the race</button><button type="button" id="lbBack" class="ghost">Back</button></div>
     <p class="best" id="lbNote">Keep this page open while you race. If a VPN or office network blocks a direct connection, the game switches to a relay server by itself after a few seconds.</p>
@@ -1685,7 +1691,8 @@ const P_SCALE = { value: 1 };
 const points = new THREE.Points(pGeo, new THREE.ShaderMaterial({
   uniforms: { uScale: P_SCALE, ...FOGU },
   vertexShader: `attribute vec3 pcol; attribute float psize; attribute float palpha; uniform float uScale; varying vec3 vC; varying float vA; varying float vD;
-    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = psize * uScale / max(-mv.z, 0.5); gl_Position = projectionMatrix * mv; vC = pcol; vA = palpha; vD = -mv.z; }`,
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = psize * uScale / max(-mv.z, 0.5); gl_Position = projectionMatrix * mv; vC = pcol;
+      vA = palpha * smoothstep(1.5, 6.0, -mv.z); vD = -mv.z; }`, // smoke the camera drives through fades out instead of filling the screen
   fragmentShader: `uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec3 vC; varying float vA; varying float vD;
     void main(){ vec2 p = gl_PointCoord - 0.5; float r = length(p); if (r > 0.5 || vA <= 0.0) discard;
       float shade = mix(0.82, 1.0, step(p.x + p.y, 0.12));
@@ -1700,6 +1707,10 @@ const PT = {
   smoke: { col: rawCol(0xf3f0e8), life: 1.5, s0: 0.9, s1: 4.0, a: 0.5, grav: -0.6, drag: 1.4, spread: 0.8 },
   spark: { col: rawCol(0xffd45e), life: 0.4, s0: 0.22, s1: 0.06, a: 1, grav: 12, drag: 0.5, spread: 5 },
   splash: { col: rawCol(0xeaf8ff), life: 0.9, s0: 0.5, s1: 1.4, a: 0.85, grav: 8, drag: 0.6, spread: 2.5 },
+  // a damaged engine: grey wisps, then dark puffs, then the odd glowing ember
+  dmgLight: { col: rawCol(0xcbc6bc), life: 1.8, s0: 0.9, s1: 3.8, a: 0.62, grav: -0.9, drag: 0.7, spread: 0.5 },
+  dmgDark: { col: rawCol(0x4f4a45), life: 2.3, s0: 1.1, s1: 4.8, a: 0.66, grav: -1.1, drag: 0.6, spread: 0.6 },
+  ember: { col: rawCol(0xff8a3a), life: 0.5, s0: 0.28, s1: 0.1, a: 1, grav: 3, drag: 0.8, spread: 1.2 },
 };
 const parts = Array.from({ length: MAXP }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, T: PT.dust }));
 let pNext = 0;
@@ -1780,7 +1791,7 @@ function buildCarMesh(s) {
     part(spin, new THREE.BoxGeometry(0.33, 0.36, 0.07), mM, 0, 0, 0, 0, 0, 0, false);
     wheels.push({ pivot, spin });
   }
-  return { root, body, wheels, scarf };
+  return { root, body, wheels, scarf, paint: mB, paintBase: mB.color.clone() };
 }
 const SPECS = [
   { name: 'Mira', body: 0x2a9d8f, accent: 0xf1f5e9, helmet: 0x264653, scarf: 0xf4d35e, skill: 1.0, css: '#2a9d8f' },
@@ -1800,7 +1811,8 @@ const ALL = SPECS.map((s, id) => {
     up: new THREE.Vector3(0, 1, 0), idx: 0, prevIdx: 0, lat: 0, tdist: 0, onRoad: true, kerb: false, inWater: false, slipF: 0, slipR: 0,
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
     lane: 0, baseLane: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
-    skid: [null, null, null, null], hitCool: 0 };
+    skid: [null, null, null, null], hitCool: 0,
+    dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0 }; // damage, from 0 (none) to 1 (wrecked)
 });
 // who is on the grid. Alone: three rivals and you. With a friend: the host's car (red) and the friend's car (blue),
 // plus the rivals if the host wants them. The host's computer drives the rivals; each player's computer drives their own car,
@@ -1849,6 +1861,8 @@ function stepCar(c, dt) {
   const vabs = Math.abs(vf), speed = Math.hypot(c.vx, c.vz);
   surfaceUnder(c);
   const wy = waterY(c.x, c.z); c.inWater = heightAt(c.x, c.z) < wy - 0.3 && c.y < wy + 0.3;
+  if (c.dmgCool > 0) c.dmgCool -= dt;
+  if (c.misfire > 0) c.misfire -= dt;
   const mu = c.kerb ? SURF.muKerb : c.cob ? SURF.muCob : c.onRoad ? SURF.mu : SURF.muOff, thr = c.in.thr, brk = c.in.brk;
 
   // gearbox and engine
@@ -1864,6 +1878,9 @@ function stepCar(c, dt) {
     if (c.gear === 1 && wr < 3000) rpm = Math.max(rpm, IDLE + thr * 2600);
     if (c.shiftT <= 0 && wr < REDLINE) drive = (thr * torque(rpm) * GEARS[c.gear - 1] * FINAL * 0.88) / P.rw;
     if (thr < 0.05 && vabs > 1) drive -= Math.sign(vf) * Math.min(450, 80 + rpm * 0.05);
+    // a damaged engine gives up to 42% less power, and a badly damaged one misfires now and then
+    if (c.misfire <= 0 && c.dmg > 0.45 && thr > 0.5 && Math.random() < (c.dmg - 0.45) * 1.6 * dt) { c.misfire = 0.09 + Math.random() * 0.08; c.misfirePop = true; }
+    if (drive > 0 && c.dmg > 0) drive *= (1 - 0.42 * c.dmg) * (c.misfire > 0 ? 0.15 : 1);
     brakeAmt = brk;
   } else {
     c.gear = 1; rpm = Math.max(IDLE, vabs * GEARS[0] * RPM_K, IDLE + brk * 2000);
@@ -1879,7 +1896,7 @@ function stepCar(c, dt) {
     const Nf = Math.max(0.15 * P.m * G, (P.m * G * P.b - P.m * c.ax * P.h) / L) + fd * 0.45;
     const Nr = Math.max(0.15 * P.m * G, (P.m * G * P.a + P.m * c.ax * P.h) / L) + fd * 0.55;
     const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * SURF.brake * P.m * G;
-    const muF = mu, muR = mu * P.muR;
+    const muF = mu * (1 - 0.22 * c.dmg), muR = mu * P.muR; // bent front suspension: up to 22% less grip for turning
     const bF = Math.min(brakeF * 0.68, 0.85 * muF * Nf) * sgn * lowK;
     const bR = Math.min(brakeF * 0.32, 0.85 * muR * Nr) * sgn * lowK;
     let Fxr;
@@ -1930,7 +1947,12 @@ function holdCar(c, dt) {
   c.rpm += (IDLE + c.in.thr * 5200 - c.rpm) * (1 - Math.exp(-dt * 6));
   surfaceUnder(c);
 }
-function applySteer(c, dt, target) { const r = 3.2 * dt; c.steer += clamp(target - c.steer, -r, r); }
+// damage makes the steering slower and shorter, and pulls the car a little to one side
+function applySteer(c, dt, target) {
+  const d = c.dmg, r = 3.2 * (1 - 0.4 * d) * dt;
+  target = target * (1 - 0.3 * d) + c.dmgPull * 0.005 * d; // hands off, a wrecked car drifts about 3 m aside every 50 m
+  c.steer += clamp(target - c.steer, -r, r);
+}
 // a car driven on the other computer: carry it forward at its last known speed and ease it toward where the
 // latest update says it is now (allowing for the time the update took to arrive), so it moves smoothly
 const angDiff = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; return d; };
@@ -2089,7 +2111,7 @@ function aiTarget(c, dt) {
   // like a real driver, steer into a slide: point the front wheels where the car is really going
   const vl = c.vx * cy - c.vz * sy;
   if (vf > 3) d = clamp(d + clamp(Math.atan2(vl + c.w * P.a, vf), -0.5, 0.5) * 0.9 - (c.w - (vf * 2 * lx) / Math.max(lz * lz + lx * lx, 1)) * 0.03, -0.6, 0.6);
-  let vt = PROFILE[c.idx] * c.skillNow;
+  let vt = PROFILE[c.idx] * c.skillNow * (1 - 0.12 * c.dmg); // a damaged car can't corner as fast
   if (blockSpeed < 1e8) vt = Math.min(vt, blockSpeed - 0.5);
   if (!c.onRoad) vt = Math.min(vt, 24);
   const err = vt - vf;
@@ -2102,6 +2124,7 @@ function aiTarget(c, dt) {
 /* ============================== race flow ============================== */
 let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder = [], resultsT = 0;
 let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
+let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
 const DIFF = [0.8, 0.885, 0.95];
 function placeCar(c, idx, lane) {
@@ -2122,6 +2145,7 @@ function resetRace() {
     Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
     c.baseLane = c.human ? 0 : [2.6, -2.6, 0.4][k] ?? 0; c.lane = c.slot.lane;
     c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty]; c.skillNow = c.skill;
+    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false });
     c.assist = c.isPlayer ? assistOn : true;
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
@@ -2175,7 +2199,19 @@ const ranked = () => cars.slice().sort((a, b) => b.score - a.score);
 
 /* ============================== feedback: impacts, landings ============================== */
 const camState = { dirX: 0, dirZ: 1, y: 0, mode: 0, shake: 0, orbit: 0, flash: 0 };
+// a crash damages the cars in it (when damage is on). dv is how hard it was: the change of speed it caused, in m/s.
+// A light bump (under 3 m/s) does nothing; hitting a wall square-on at 90 km/h (about 20 m/s) does 0.4 of a wreck.
+// Several impulses from one crash, within 0.3 s, count once, at the strongest
+function hurt(c, dv) {
+  if (!c || c.remote || !raceDamage) return;
+  const f = clamp((dv - 3) * 0.022, 0, 0.45);
+  if (c.dmgCool <= 0) c.dmgPeak = 0;
+  const extra = f - c.dmgPeak; if (extra <= 0) return;
+  c.dmgPeak = f; c.dmgCool = 0.3; c.dmg = Math.min(1, c.dmg + extra);
+  if (!c.dmgPull) c.dmgPull = Math.random() < 0.5 ? -1 : 1;
+}
 function onImpact(dv, x, y, z, A, B) {
+  hurt(A, dv); hurt(B, dv);
   if (dv < 0.6) return;
   const involvesPlayer = A === player || B === player;
   const d = Math.hypot(x - player.x, z - player.z);
@@ -2190,6 +2226,7 @@ function onImpact(dv, x, y, z, A, B) {
   } else if (d < 70) SFX.hit(s * (1 - d / 70) * 0.7);
 }
 function onLand(c, impact) {
+  if (impact > 9) hurt(c, 3 + (impact - 9) * 1.4); // only a really hard landing hurts
   c.bounceV -= Math.min(impact, 12) * 0.12;
   if (c === player) { const s = clamp((impact - 3) / 9, 0, 1); camState.shake = Math.max(camState.shake, s * 0.5 * (REDUCED ? 0.3 : 1)); SFX.land(s); rumble(s * 0.6); }
   if (Math.hypot(c.x - player.x, c.z - player.z) < 120) for (let k = 0; k < 10; k++) spawn(c.onRoad ? 'dust' : 'grass', c.x + rr(-1, 1), c.y + 0.2, c.z + rr(-1, 1), 0, 1.5, 0);
@@ -2256,7 +2293,7 @@ const SFX = {
 function updateAudio() {
   if (!SFX.ctx) return;
   const c = player, speed = Math.hypot(c.vx, c.vz), live = state === 'race' || state === 'countdown' || state === 'finished';
-  SFX.setEngine(SFX.engine, c.rpm, c.in.thr, live ? 0.15 : 0);
+  SFX.setEngine(SFX.engine, c.rpm, c.in.thr, live ? (c.misfire > 0 ? 0.05 : 0.15) : 0);
   let skid = 0;
   if (live && c.grounded && speed > 3) skid = clamp((Math.abs(c.slipR) - 0.13) * 4, 0, 1) + clamp((Math.abs(c.slipF) - 0.2) * 3, 0, 0.6) + (c.in.hb ? 0.5 : 0) + (c.in.brk > 0.8 && speed > 8 ? 0.3 : 0);
   SFX.set(SFX.skid, (c.onRoad ? 0.2 : 0.06) * Math.min(1, skid) * Math.min(1, speed / 10));
@@ -2317,7 +2354,7 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 3; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-function saveSettings() { assistOn = $('assist').checked; store.set('windvale.settings', { difficulty, assist: assistOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -2326,10 +2363,10 @@ function beginRace() {
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
 }
-function startRace() { if (mp) return; saveSettings(); setRoster('solo'); beginRace(); }
+function startRace() { if (mp) return; saveSettings(); raceDamage = damageOn; setRoster('solo'); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); assistOn = s.assist !== false; $('assist').checked = assistOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster('solo'); resetRace();
@@ -2394,7 +2431,7 @@ $('quitBtn').addEventListener('click', backOut);
       itself if the direct connection hasn't worked within a few seconds. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
-const PROTO = 2, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PROTO = 3, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
 // a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
 const RELAY_URL = (LOCAL_PAGE && QS.get('relay')) || 'wss://windvale-relay.indvale-ally.workers.dev';
@@ -2456,7 +2493,8 @@ function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 4; k++) $('rv' + k)
 function showRivalsInfo() {
   const el = $('lbRivalsInfo'); if (!mp || mp.role !== 'guest' || !mp.open) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = mp.rivals ? `${friendLabel()} chose three computer rivals (${['Easy', 'Normal', 'Hard'][mp.diff]}).` : `${friendLabel()} chose a race for just the two of you, with no computer rivals.`;
+  el.textContent = (mp.rivals ? `${friendLabel()} chose three computer rivals (${['Easy', 'Normal', 'Hard'][mp.diff]}).` : `${friendLabel()} chose a race for just the two of you, with no computer rivals.`)
+    + (mp.dmg ? ' Damage is on: crashes slow the cars down.' : ' Damage is off.');
 }
 function refreshLobby() {
   if (!mp) return;
@@ -2474,8 +2512,8 @@ function showLobby(role) {
   $('lobby').hidden = false; $('lobby').dataset.role = role;
   $('lbTitle').textContent = host ? 'Send this link to a friend' : "Join your friend's race";
   $('lbLede').textContent = host ? `When they open it, you'll both line up on the ${TRACK.name} start grid. They don't need to install anything or sign in.` : 'Type a name if you like, then join. Your friend starts the race once you are both ready.';
-  $('lbLinkRow').hidden = !host; $('lbRivalsRow').hidden = !host;
-  $('lbName').value = myName; $('lbAssist').checked = assistOn;
+  $('lbLinkRow').hidden = !host; $('lbRivalsRow').hidden = !host; $('lbDamageRow').hidden = !host;
+  $('lbName').value = myName; $('lbAssist').checked = assistOn; $('lbDamage').checked = damageOn;
   $('lbStart').hidden = false; $('lbStart').textContent = host ? 'Start the race' : 'Join the race';
   showRivalsInfo();
 }
@@ -2538,13 +2576,13 @@ function openHostRelay(my) {
     if (mp === my && !my.peer?.open && my.relayFails > 2 && !my.open) lbStatus("Couldn't reach the matchmaking or relay servers. Check your internet connection, then try again.", true);
   });
 }
-function sendLobby(back = false) { send({ t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), back }); }
+function sendLobby(back = false) { send({ t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), dmg: damageOn, back }); }
 function hostStart() {
   const my = mp; if (!my || my.role !== 'host' || !my.open) return;
   my.raceNo++; my.inRace = true;
   const rivals = rivalPick >= 0; if (rivals) difficulty = rivalPick;
-  setRoster('host', rivals);
-  send({ t: 'start', n: my.raceNo, rivals, diff: difficulty });
+  setRoster('host', rivals); raceDamage = damageOn;
+  send({ t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage });
   beginRace();
 }
 function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(true); showLobby('host'); refreshLobby(); }
@@ -2616,7 +2654,7 @@ function failJoin(text) {
 }
 function guestStart(d) {
   const my = mp; my.raceNo = d.n | 0; my.inRace = true;
-  difficulty = clamp(d.diff | 0, 0, 2);
+  difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true;
   setRoster('guest', !!d.rivals);
   beginRace();
   cdT = Math.max(1, 3.6 - my.lag); // line up "Go!" with the host's, allowing for the time the message took
@@ -2692,7 +2730,7 @@ function onNet(d) {
     case 'name': my.friendName = cleanName(d.name); applyNames(); if (state === 'lobby') refreshLobby(); break;
     case 'lobby':
       if (my.role !== 'guest') break;
-      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 2);
+      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 2); my.dmg = d.dmg === true;
       if (d.back && my.inRace) guestToLobby(`${friendLabel()} went back to the lobby. Waiting for them to start the next race.`);
       else showRivalsInfo();
       break;
@@ -2703,11 +2741,11 @@ function onNet(d) {
   }
 }
 // car updates: 30 a second, each car packed into a short list of numbers
-const PACK_LEN = 26, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+const PACK_LEN = 27, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 function packCar(c) {
   return [c.id, r2(c.x), r2(c.y), r2(c.z), r3(c.yaw), r2(c.vx), r2(c.vy), r2(c.vz), r3(c.w), r3(c.steer),
     r2(c.in.thr), r2(c.in.brk), c.in.hb ? 1 : 0, Math.round(c.rpm), c.gear, r3(c.slipF), r3(c.slipR), Math.round(c.drive),
-    (c.grounded ? 1 : 0) | (c.reverse ? 2 : 0) | (c.finished ? 4 : 0), c.lap, c.cp, c.idx, r2(c.finishTime), isFinite(c.bestLap) ? r2(c.bestLap) : -1, r2(c.alat), r2(c.ax)];
+    (c.grounded ? 1 : 0) | (c.reverse ? 2 : 0) | (c.finished ? 4 : 0), c.lap, c.cp, c.idx, r2(c.finishTime), isFinite(c.bestLap) ? r2(c.bestLap) : -1, r2(c.alat), r2(c.ax), r2(c.dmg)];
 }
 function netSend(dt) {
   const my = mp; if (!my || !my.open || !my.inRace || (state !== 'countdown' && state !== 'race' && state !== 'finished')) return;
@@ -2729,7 +2767,7 @@ function applyStates(d) {
     const c = ALL[a[0]];
     if (!c || !c.active || !c.remote || (my.role === 'host' && c !== friend)) continue; // the friend may only move their own car
     const n = c.net;
-    n.x = clamp(a[1], -600, 600); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -600, 600); n.yaw = a[4];
+    n.x = clamp(a[1], -HALF, HALF); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -HALF, HALF); n.yaw = a[4];
     n.vx = clamp(a[5], -90, 90); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -90, 90); n.w = clamp(a[8], -12, 12);
     n.grounded = (a[18] & 1) !== 0; n.idx = W(a[21] | 0); n.at = simT;
     if (!n.has) { n.has = true; c.x = n.x; c.y = n.y; c.z = n.z; c.yaw = n.yaw; }
@@ -2738,7 +2776,7 @@ function applyStates(d) {
     c.reverse = (a[18] & 2) !== 0;
     c.lap = clamp(a[19] | 0, 0, LAPS); c.cp = clamp(a[20] | 0, 0, 3);
     if ((a[18] & 4) && !c.finished) { c.finished = true; c.finishTime = Math.max(0, a[22]); }
-    c.bestLap = a[23] > 0 ? a[23] : Infinity; c.alat = clamp(a[24], -40, 40); c.ax = clamp(a[25], -40, 40);
+    c.bestLap = a[23] > 0 ? a[23] : Infinity; c.alat = clamp(a[24], -40, 40); c.ax = clamp(a[25], -40, 40); c.dmg = clamp(a[26], 0, 1);
   }
 }
 
@@ -2748,6 +2786,8 @@ $('lbBack').addEventListener('click', leaveFriend);
 for (let k = 0; k < 4; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); });
 $('lbName').addEventListener('input', () => { myName = cleanName($('lbName').value); store.set('windvale.name', myName); send({ t: 'name', name: myName }); });
 $('lbAssist').addEventListener('change', () => { assistOn = $('lbAssist').checked; $('assist').checked = assistOn; store.set('windvale.settings', { ...store.get('windvale.settings', {}), assist: assistOn }); });
+$('lbDamage').addEventListener('change', () => { damageOn = $('lbDamage').checked; $('damage').checked = damageOn; store.set('windvale.settings', { ...store.get('windvale.settings', {}), damage: damageOn }); sendLobby(); });
+$('damage').addEventListener('change', () => { damageOn = $('damage').checked; store.set('windvale.settings', { ...store.get('windvale.settings', {}), damage: damageOn }); });
 $('lbLink').addEventListener('focus', (e) => e.target.select());
 const canShare = coarse && !!navigator.share;
 $('lbCopy').textContent = canShare ? 'Share link' : 'Copy link';
@@ -2798,6 +2838,8 @@ function updateHUD(dt) {
   setText('bestTxt', fmt(player.bestLap));
   const sp = Math.hypot(player.vx, player.vz) * 3.6; setText('spd', String(Math.round(sp)));
   setText('gear', player.reverse ? 'R' : String(player.gear));
+  $('dmgRow').hidden = !raceDamage;
+  if (raceDamage) { const f = $('dmgFill'), d = player.dmg; f.style.width = `${(d * 100).toFixed(0)}%`; f.style.background = d < 0.35 ? '#9fd27a' : d < 0.65 ? '#ecc874' : '#e2603f'; }
   const frac = clamp((player.rpm - 600) / (REDLINE - 600), 0, 1), arc = $('rpmArc');
   arc.style.strokeDasharray = `${(frac * 235.6).toFixed(1)} 400`; arc.classList.toggle('hot', player.rpm > 6500);
   drawMap();
@@ -2881,6 +2923,23 @@ function updateCarVisual(c, dt) {
   M.scarf.rotation.y = Math.sin(clock * 11 + c.id) * 0.15;
   if (c.hitCool > 0) c.hitCool -= dt;
   carEffects(c, dt, sy, cy, vf, speed);
+  damageLooks(c, dt, sy, cy);
+}
+// a damaged car is sooty, sags to one side and smokes from its engine: grey wisps from 20% damage,
+// dark puffs from 50%, and embers near the end. A misfire coughs out a dark puff
+const SOOT = new THREE.Color(0x2e2a27);
+function damageLooks(c, dt, sy, cy) {
+  const d = c.dmg, M = c.mesh;
+  if (Math.abs(d - c.dmgShown) > 0.004) { c.dmgShown = d; M.paint.color.copy(M.paintBase).lerp(SOOT, 0.38 * d); }
+  M.body.rotation.z += (c.dmgPull || 1) * 0.045 * d;
+  if (d < 0.2 || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 160) return;
+  const at = (heavy) => {
+    const lx = (Math.random() - 0.5) * 0.6, lz = -1.35, x = c.x + sy * lz + cy * lx, z = c.z + cy * lz - sy * lx;
+    spawn(heavy ? 'dmgDark' : 'dmgLight', x, c.y + 1.35, z, c.vx * 0.8, 1.2, c.vz * 0.8); // carried along with the car at first, then left behind
+  };
+  if (Math.random() < dt * (d - 0.15) * 22) at(d > 0.5 && Math.random() < (d - 0.4) * 1.6);
+  if (c.misfirePop) { c.misfirePop = false; for (let k = 0; k < 3; k++) at(true); if (c === player) SFX.burst(0.16, 700, 0.12); }
+  if (d > 0.85 && Math.random() < dt * 6) spawn('ember', c.x - sy * 1.3, c.y + 1.1, c.z - cy * 1.3, c.vx * 0.2, 2, c.vz * 0.2);
 }
 function carEffects(c, dt, sy, cy, vf, speed) {
   const racing = state === 'race' || state === 'finished';
@@ -2979,8 +3038,8 @@ window.__wv = { ALL, get cars() { return cars; }, get player() { return player; 
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); $('assist').checked = s.assist !== false; }
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked } })); } catch (e) { /* optional */ }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked } })); } catch (e) { /* optional */ }
   $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · four cars`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
