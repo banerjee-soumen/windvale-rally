@@ -153,7 +153,9 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 }
 /* on a touch screen the menu explains the thumb sticks instead of the keys */
 .touchhelp{display:none;margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.5}
-@media (pointer:coarse){.keys{display:none}.touchhelp{display:block}}
+.chk.touchonly{display:none}
+@media (pointer:coarse){.keys{display:none}.touchhelp{display:block}.chk.touchonly{display:flex}}
+#touch.tilting #stL{opacity:.35}
 @media (max-width:640px){
   #hudTL{padding:8px 12px;min-width:0}
   #posNum{font-size:40px}#posSuf{font-size:17px}
@@ -240,8 +242,9 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
       <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
+      <label class="chk touchonly"><input type="checkbox" id="tilt" role="switch"><span>Tilt to steer<small>Turn the phone like a steering wheel. Straight ahead is however you hold it when the race starts (the ↺ button sets it again); the left thumb stick still works.</small></span></label>
     </div>
-    <p class="touchhelp">Hold your phone sideways. Left thumb: slide to steer. Right thumb: push up for gas, pull down to brake (and to reverse once stopped). Drift is the handbrake; the buttons along the top put you back on the track, change the camera, turn the sound on or off, and pause.</p>
+    <p class="touchhelp">Hold your phone sideways. Left thumb: slide to steer (or turn on Tilt to steer). Right thumb: push up for gas, pull down to brake (and to reverse once stopped). Drift is the handbrake; the buttons along the top put you back on the track, change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
       <dt><kbd>S</kbd> or <kbd>↓</kbd></dt><dd>Brake, then reverse when stopped</dd>
@@ -2772,6 +2775,7 @@ function playerTarget(c, dt) {
   if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) st -= 1;
   if (keys.has('Space') || touch.hb) hb = true;
   if (Math.abs(touch.steer) > Math.abs(st)) { st = touch.steer; analog = true; }
+  { const ts = tiltSteer(); if (Math.abs(ts) > Math.abs(st)) { st = ts; analog = true; } }
   thr = Math.max(thr, touch.thrA); brk = Math.max(brk, touch.brkA);
   if (pad) {
     if (Math.abs(pad.steer) > Math.abs(st)) { st = pad.steer; analog = true; }
@@ -3206,7 +3210,7 @@ const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v
 thumbStick($('tzL'), $('stL'), (x) => { touch.steer = -shapeStick(x); });
 thumbStick($('tzR'), $('stR'), (x, y) => { touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
 const tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
-tap('tReset', () => requestReset()); tap('tCam', () => cycleCam()); tap('tSound', () => SFX.toggleMute()); tap('tPause', () => togglePause());
+tap('tReset', () => { requestReset(); centreTilt(); }); tap('tCam', () => cycleCam()); tap('tSound', () => SFX.toggleMute()); tap('tPause', () => togglePause());
 // racing on a phone: full screen and turned sideways where the browser allows it (Android); held upright mid-race, it pauses
 function goLandscape() {
   if (!coarse) return;
@@ -3215,6 +3219,33 @@ function goLandscape() {
   if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock, () => {}); else lock();
 }
 const setRacing = (on) => document.body.classList.toggle('racing', on);
+// tilt steering: the phone turned like a steering wheel. The motion sensor gives the pull of gravity along the phone's own
+// axes; turned into the screen's axes (the phone is sideways), its angle within the screen is how far the wheel is turned
+// (+ clockwise). Straight ahead is the angle at the start of the race (or when ↺ is pressed); 2 degrees either way do
+// nothing, and 26 degrees is full lock. iPhones ask permission first, which needs a tap: ticking the box, starting a race,
+// or the first tap on the page
+const tilt = { on: false, ok: false, asked: false, listening: false, have: false, angle: 0, zero: 0 };
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null || a.y == null) return;
+  const th = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  const sx = a.x * Math.cos(th) - a.y * Math.sin(th), sy = a.x * Math.sin(th) + a.y * Math.cos(th);
+  if (Math.hypot(sx, sy) < 2.5) return; // lying nearly flat: no clear "up" within the screen
+  const ang = Math.atan2(-sx, sy);
+  tilt.angle = tilt.have ? tilt.angle + angDiff(ang, tilt.angle) * 0.35 : ang; tilt.have = true;
+}
+function enableTilt(ask) {
+  const DME = window.DeviceMotionEvent; if (!coarse || !DME) return;
+  if (!tilt.listening) { addEventListener('devicemotion', onMotion); tilt.listening = true; } // readings arrive once the browser allows them
+  if (tilt.ok || tilt.asked) return;
+  if (typeof DME.requestPermission !== 'function') { tilt.ok = true; return; }
+  if (!ask) return;
+  tilt.asked = true; // ask once per visit
+  DME.requestPermission().then((r) => { tilt.ok = r === 'granted'; if (!tilt.ok && !tilt.have) showMsg('Tilt steering needs motion access', 2.2); }, () => { tilt.asked = false; });
+}
+const tiltSteer = () => { if (!tilt.on || !tilt.have) return 0; const deg = (-angDiff(tilt.angle, tilt.zero) * 180) / Math.PI; return Math.sign(deg) * clamp((Math.abs(deg) - 2) / 24, 0, 1); };
+const centreTilt = () => { tilt.zero = tilt.angle; };
+$('tilt').addEventListener('change', () => { if ($('tilt').checked) enableTilt(true); });
+document.addEventListener('pointerdown', () => { if ($('tilt').checked && !tilt.ok && !tilt.asked) enableTilt(true); }, true);
 matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
   if (e.matches && coarse && innerWidth <= 820 && !mp?.inRace && (state === 'race' || state === 'countdown')) togglePause(true);
 });
@@ -3230,19 +3261,19 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; tilt.on = coarse && $('tilt').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, tilt: $('tilt').checked }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
-  $('hud').hidden = false; $('touch').hidden = !coarse; setRacing(true);
+  $('hud').hidden = false; $('touch').hidden = !coarse; setRacing(true); tilt.on = coarse && $('tilt').checked; $('touch').classList.toggle('tilting', tilt.on); centreTilt();
   resetRace(); state = 'countdown'; cdT = 3.6; cdShown = -1;
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
 }
-function startRace() { if (mp) return; goLandscape(); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
+function startRace() { if (mp) return; goLandscape(); if ($('tilt').checked) enableTilt(true); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; $('tilt').checked = s.tilt === true; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -3559,7 +3590,7 @@ function sendLobby(back = false) {
   for (const g of my.guests) if (g.hello) guestSend(my, g, { ...base, you: g.seat });
 }
 function hostStart() {
-  const my = mp; if (!my || my.role !== 'host') return; goLandscape();
+  const my = mp; if (!my || my.role !== 'host') return; goLandscape(); if ($('tilt').checked) enableTilt(true);
   const ready = my.guests.filter((g) => g.hello); if (!ready.length) return;
   my.raceNo++; my.inRace = true;
   const rivals = rivalPick >= 0; if (rivals) difficulty = rivalPick;
@@ -4048,7 +4079,7 @@ function stepFrame(dt) {
   if (state === 'countdown') {
     cdT -= dt; const n = Math.ceil(cdT - 0.6);
     if (n !== cdShown && n >= 1 && n <= 3) { cdShown = n; showMsg(String(n), 0.8, 'huge'); SFX.beep(440, 0.16); }
-    if (cdT <= 0.6 && cdShown !== 0) { cdShown = 0; state = 'race'; raceT = 0; showMsg('Go!', 0.9, 'huge'); SFX.beep(880, 0.4); }
+    if (cdT <= 0.6 && cdShown !== 0) { cdShown = 0; state = 'race'; raceT = 0; centreTilt(); showMsg('Go!', 0.9, 'huge'); SFX.beep(880, 0.4); }
   }
   if (state === 'race' || state === 'finished') raceT += dt;
   if (state === 'finished' && resultsT > 0) { resultsT -= dt; if (resultsT <= 0) { showResults(); $('results').hidden = false; $('touch').hidden = true; setRacing(false); } }
@@ -4075,14 +4106,14 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked } })); } catch (e) { /* optional */ }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; $('tilt').checked = s.tilt === true; if (s.tilt === true) enableTilt(false); }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, tilt: $('tilt').checked } })); } catch (e) { /* optional */ }
   $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
