@@ -113,13 +113,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 #resTable td{padding:9px 8px;border-bottom:1px solid rgba(247,240,220,.08);font-weight:700}
 #resTable tr.me td{color:var(--gold)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;border:1px solid rgba(0,0,0,.35);vertical-align:0}
-/* phone controls: a thumb stick in each half of the screen (it centres wherever the thumb lands), a drift button by the
-   right thumb, and a row of small buttons along the top */
+/* phone controls: one thumb stick on the right (it centres wherever the thumb lands: up gas, down brake, sideways steer),
+   a drift button under the left thumb, and a row of small buttons along the top */
 #touch{position:fixed;inset:0;pointer-events:none}
-.tzone{position:absolute;bottom:0;top:30%;width:46%;pointer-events:auto;touch-action:none}
-#tzL{left:0}#tzR{right:0}
+.tzone{position:absolute;bottom:0;top:30%;width:56%;pointer-events:auto;touch-action:none}
+#tzR{right:0}
 .stick{position:absolute;width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;background:rgba(15,30,37,.34);border:1px solid var(--gold-soft);box-shadow:inset 0 0 18px rgba(8,18,24,.35);opacity:.75;transition:opacity .15s}
-#stL{left:calc(36% + var(--sal));top:62%}#stR{left:calc(64% - var(--sar));top:62%}
+#stR{left:calc(68% - var(--sar));top:62%}
 .stick.on{opacity:1;transition:none}
 .knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(236,200,116,.82);border:2px solid rgba(247,240,220,.9);box-shadow:0 3px 10px rgba(8,18,24,.35)}
 .stick .lbl{position:absolute;font-size:11px;font-weight:900;letter-spacing:.06em;color:rgba(247,240,220,.8);pointer-events:none}
@@ -127,7 +127,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .lbl.u{top:8px;left:50%;transform:translateX(-50%)}.lbl.d{bottom:8px;left:50%;transform:translateX(-50%)}
 .tbtn{all:unset;box-sizing:border-box;display:grid;place-items:center;border-radius:50%;background:rgba(15,30,37,.5);border:1px solid var(--gold-soft);color:var(--parch);font-weight:900;pointer-events:auto;touch-action:none}
 .tbtn.on{background:rgba(236,200,116,.85);color:var(--ink)}
-.tbtn.drift{position:absolute;width:62px;height:62px;font-size:13px;right:calc(46% - 92px);bottom:calc(46% + var(--sab))}
+.tbtn.drift{position:absolute;width:78px;height:78px;font-size:15px;left:calc(30px + var(--sal));bottom:calc(30px + var(--sab))}
 .tbar{position:absolute;top:calc(8px + var(--sat));left:50%;transform:translateX(-50%);display:flex;gap:10px}
 .tbar .tbtn{width:42px;height:42px;font-size:16px}
 /* holding a phone upright during a race: ask for it sideways */
@@ -155,7 +155,6 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .touchhelp{display:none;margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.5}
 .chk.touchonly{display:none}
 @media (pointer:coarse){.keys{display:none}.touchhelp{display:block}.chk.touchonly{display:flex}}
-#touch.tilting #stL{opacity:.35}
 @media (max-width:640px){
   #hudTL{padding:8px 12px;min-width:0}
   #posNum{font-size:40px}#posSuf{font-size:17px}
@@ -211,8 +210,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 </div>
 
 <div id="touch" hidden>
-  <div class="tzone" id="tzL" aria-label="Steering: slide your thumb left and right"><div class="stick" id="stL"><span class="lbl l">◀</span><span class="lbl r">▶</span><div class="knob"></div></div></div>
-  <div class="tzone" id="tzR" aria-label="Gas and brake: push up to go, pull down to brake"><div class="stick" id="stR"><span class="lbl u">GAS</span><span class="lbl d">BRAKE</span><div class="knob"></div></div></div>
+  <div class="tzone" id="tzR" aria-label="Drive: push up for gas, pull down to brake, left and right to steer"><div class="stick" id="stR"><span class="lbl u">GAS</span><span class="lbl d">BRAKE</span><span class="lbl l">◀</span><span class="lbl r">▶</span><div class="knob"></div></div></div>
   <button type="button" class="tbtn drift" data-k="hb">Drift</button>
   <div class="tbar"><button type="button" class="tbtn" id="tReset" aria-label="Back to the track">↺</button><button type="button" class="tbtn" id="tCam" aria-label="Change camera">◉</button><button type="button" class="tbtn" id="tSound" aria-label="Sound on or off">♪</button><button type="button" class="tbtn" id="tPause" aria-label="Pause">II</button></div>
 </div>
@@ -242,9 +240,9 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
       <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
-      <label class="chk touchonly"><input type="checkbox" id="tilt" role="switch"><span>Tilt to steer<small>Turn the phone like a steering wheel. Straight ahead is however you hold it when the race starts (the ↺ button sets it again); the left thumb stick still works.</small></span></label>
+      <label class="chk touchonly"><input type="checkbox" id="tilt" role="switch"><span>Tilt to steer<small>Turn the phone like a steering wheel. Straight ahead is however you hold it when the race starts (the ↺ button sets it again); steering with the thumb stick still works.</small></span></label>
     </div>
-    <p class="touchhelp">Hold your phone sideways. Left thumb: slide to steer (or turn on Tilt to steer). Right thumb: push up for gas, pull down to brake (and to reverse once stopped). Drift is the handbrake; the buttons along the top put you back on the track, change the camera, turn the sound on or off, and pause.</p>
+    <p class="touchhelp">Hold your phone sideways. One stick under your right thumb does it all: push up for gas, pull down to brake (and to reverse once stopped), left and right to steer (or turn on Tilt to steer). Drift, the handbrake, is under your left thumb; the buttons along the top put you back on the track, change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
       <dt><kbd>S</kbd> or <kbd>↓</kbd></dt><dd>Brake, then reverse when stopped</dd>
@@ -3187,9 +3185,10 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden && !mp?.inRace && (state === 'race' || state === 'countdown')) togglePause(true); });
 const coarse = matchMedia('(pointer: coarse)').matches;
-// the thumb sticks: put a thumb down anywhere in its half of the screen and the stick centres there; slide it, and lift
-// the thumb to let it spring back. Left: steer (a small dead zone, then finer near the middle). Right: up for gas, down to
-// brake (and, once stopped, to reverse); most of the way up or down is the full pedal
+// the thumb stick: put a thumb down anywhere on the right of the screen and the stick centres there; slide it, and lift
+// the thumb to let it spring back. Up for gas, down to brake (and, once stopped, to reverse): most of the way is the full
+// pedal. Left and right steer, with a dead zone wide enough that pushing straight up or down doesn't steer, then finer
+// near the middle
 function thumbStick(zone, stick, onMove) {
   const knob = stick.querySelector('.knob'), R = 50; let id = null, ox = 0, oy = 0;
   const move = (e) => {
@@ -3207,8 +3206,7 @@ function thumbStick(zone, stick, onMove) {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(ev, end);
 }
 const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v) - dead) / (1 - dead), 0, 1), 1.35);
-thumbStick($('tzL'), $('stL'), (x) => { touch.steer = -shapeStick(x); });
-thumbStick($('tzR'), $('stR'), (x, y) => { touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
+thumbStick($('tzR'), $('stR'), (x, y) => { touch.steer = -shapeStick(x, 0.14); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
 const tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
 tap('tReset', () => { requestReset(); centreTilt(); }); tap('tCam', () => cycleCam()); tap('tSound', () => SFX.toggleMute()); tap('tPause', () => togglePause());
 // racing on a phone: full screen and turned sideways where the browser allows it (Android); held upright mid-race, it pauses
@@ -3265,7 +3263,7 @@ function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage')
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
-  $('hud').hidden = false; $('touch').hidden = !coarse; setRacing(true); tilt.on = coarse && $('tilt').checked; $('touch').classList.toggle('tilting', tilt.on); centreTilt();
+  $('hud').hidden = false; $('touch').hidden = !coarse; setRacing(true); tilt.on = coarse && $('tilt').checked; centreTilt();
   resetRace(); state = 'countdown'; cdT = 3.6; cdShown = -1;
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
