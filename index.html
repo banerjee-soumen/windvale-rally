@@ -3221,8 +3221,8 @@ function goLandscape() {
 const setRacing = (on) => document.body.classList.toggle('racing', on);
 // tilt steering: the phone turned like a steering wheel. The motion sensor gives the pull of gravity along the phone's own
 // axes; turned into the screen's axes (the phone is sideways), its angle within the screen is how far the wheel is turned
-// (+ clockwise). Straight ahead is the angle at the start of the race (or when ↺ is pressed); 2 degrees either way do
-// nothing, and 26 degrees is full lock. iPhones ask permission first, which needs a tap: ticking the box, starting a race,
+// (+ clockwise). Straight ahead is the angle at the start of the race (or when ↺ is pressed); 2.5 degrees either way do
+// nothing, small turns steer gently, and 34 degrees is full lock. iPhones ask permission first, which needs a tap: ticking the box, starting a race,
 // or the first tap on the page
 const tilt = { on: false, ok: false, asked: false, listening: false, have: false, angle: 0, zero: 0 };
 function onMotion(e) {
@@ -3231,7 +3231,7 @@ function onMotion(e) {
   const sx = a.x * Math.cos(th) - a.y * Math.sin(th), sy = a.x * Math.sin(th) + a.y * Math.cos(th);
   if (Math.hypot(sx, sy) < 2.5) return; // lying nearly flat: no clear "up" within the screen
   const ang = Math.atan2(-sx, sy);
-  tilt.angle = tilt.have ? tilt.angle + angDiff(ang, tilt.angle) * 0.35 : ang; tilt.have = true;
+  tilt.angle = tilt.have ? tilt.angle + angDiff(ang, tilt.angle) * 0.25 : ang; tilt.have = true;
 }
 function enableTilt(ask) {
   const DME = window.DeviceMotionEvent; if (!coarse || !DME) return;
@@ -3242,7 +3242,7 @@ function enableTilt(ask) {
   tilt.asked = true; // ask once per visit
   DME.requestPermission().then((r) => { tilt.ok = r === 'granted'; if (!tilt.ok && !tilt.have) showMsg('Tilt steering needs motion access', 2.2); }, () => { tilt.asked = false; });
 }
-const tiltSteer = () => { if (!tilt.on || !tilt.have) return 0; const deg = (-angDiff(tilt.angle, tilt.zero) * 180) / Math.PI; return Math.sign(deg) * clamp((Math.abs(deg) - 2) / 24, 0, 1); };
+const tiltSteer = () => { if (!tilt.on || !tilt.have) return 0; const deg = (-angDiff(tilt.angle, tilt.zero) * 180) / Math.PI; return Math.sign(deg) * Math.pow(clamp((Math.abs(deg) - 2.5) / 31.5, 0, 1), 1.2); };
 const centreTilt = () => { tilt.zero = tilt.angle; };
 $('tilt').addEventListener('change', () => { if ($('tilt').checked) enableTilt(true); });
 document.addEventListener('pointerdown', () => { if ($('tilt').checked && !tilt.ok && !tilt.asked) enableTilt(true); }, true);
