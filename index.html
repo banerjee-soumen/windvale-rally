@@ -702,7 +702,9 @@ const terrain = (() => {
   const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
   mesh.receiveShadow = true; scene.add(mesh);
   const under = new THREE.Mesh(new THREE.CircleGeometry(4000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9fbf86 }));
-  under.position.y = -25; scene.add(under);
+  // a backdrop beyond the edge of the world: it must stay below the lowest ground (Ardenwood's valley goes 31 m down)
+  let hMin = Infinity; for (let k = 0; k < H.length; k++) if (H[k] < hMin) hMin = H[k];
+  under.position.y = Math.min(-25, hMin - 30); scene.add(under);
   return mesh;
 })();
 
