@@ -2603,6 +2603,12 @@ function stepCar(c, dt) {
     Fl = Fyr + fy - cd * speed * vl;
     if (brakeAmt > 0.05 && vabs < 0.8) Ff -= vf * P.m * 6 * brakeAmt;
     tau = P.a * fy - P.b * Fyr;
+    // on a phone, a stability helper: once the back starts to slide, the spin is eased back towards the turn the steering asks
+    // for (no more than the grip allows), the harder the more it slides
+    if (c.steady && vabs > 5) {
+      const lim = (mu * G * 1.1) / vabs, want = clamp((vf * Math.tan(c.steer)) / L, -lim, lim), slide = clamp((Math.abs(c.slipR) - 0.06) / 0.1, 0, 1);
+      if (slide > 0) tau -= (c.w - want) * P.I * 6 * slide;
+    }
     gradAt(c.x, c.z); const gg = 1 + GX * GX + GZ * GZ;
     Fx = Ff * sy + Fl * cy - (P.m * G * GX) / gg;
     Fz = Ff * cy - Fl * sy - (P.m * G * GZ) / gg;
@@ -2779,13 +2785,18 @@ function playerTarget(c, dt) {
     if (Math.abs(pad.steer) > Math.abs(st)) { st = pad.steer; analog = true; }
     thr = Math.max(thr, pad.thr); brk = Math.max(brk, pad.brk); hb = hb || pad.hb;
   }
-  c.in.thr = approach(c.in.thr, thr, dt * (thr > c.in.thr ? 4 : 10));
+  // (on a phone, letting go of the gas eases off over about a third of a second: a sudden lift mid-corner throws the weight
+  // forward and the back steps out)
+  c.in.thr = approach(c.in.thr, thr, dt * (thr > c.in.thr ? 4 : c.steady ? 3 : 10));
   c.in.brk = approach(c.in.brk, brk, dt * (brk > c.in.brk ? 6 : 10));
   c.in.hb = hb;
-  if (analog) c.steerIn += (st - c.steerIn) * (1 - Math.exp(-dt * 18));
+  // on a phone, quick flicks of the steering are rounded off: it follows the thumb more softly, and takes at least 0.6 s to
+  // swing from full lock one way to full lock the other
+  if (analog && c.steady) c.steerIn += clamp((st - c.steerIn) * (1 - Math.exp(-dt * 8)), -3.3 * dt, 3.3 * dt);
+  else if (analog) c.steerIn += (st - c.steerIn) * (1 - Math.exp(-dt * 18));
   else c.steerIn = approach(c.steerIn, st, dt * (Math.abs(st) > 0.01 && Math.sign(st) === Math.sign(c.steerIn || st) ? 4.5 : 9));
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, vl = c.vx * cy - c.vz * sy, vabs = Math.abs(vf);
-  const dmax = 0.56 / (1 + vabs / 18);
+  const dmax = 0.56 / (1 + vabs / (c.steady ? 15 : 18)); // (a little less lock at speed on a phone)
   // let go of the wheel and the front wheels line up with where the car is actually going (caster)
   const align = clamp(Math.atan2(vl + c.w * P.a, Math.max(vabs, 4)) * (vf >= 0 ? 1 : -1), -0.5, 0.5) * Math.min(1, vabs / 6);
   return c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45);
@@ -2968,6 +2979,7 @@ function resetRace() {
     c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty]; c.skillNow = c.skill;
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
+    c.steady = c.isPlayer && coarse; // played on a phone: the steadier set-up (see playerTarget and stepCar)
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
