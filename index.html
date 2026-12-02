@@ -45,6 +45,19 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 .stats dt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:800;align-self:center}
 .stats dd{margin:0;font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
 .stats div[hidden]{display:none}
+.stats+#board{margin:9px 0 0;padding:8px 0 0;border-top:1px solid rgba(247,240,220,.16)}
+#board{list-style:none;display:grid;gap:2px;font-size:13px;font-variant-numeric:tabular-nums}
+#board li{display:grid;grid-template-columns:14px 10px minmax(0,1fr) auto auto;gap:7px;align-items:center;font-weight:700}
+#board li .n{color:var(--muted);font-size:11px;font-weight:800;text-align:right}
+#board li .d{width:9px;height:9px;border-radius:50%;border:1px solid rgba(0,0,0,.35)}
+#board li .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
+#board li .gap{text-align:right;min-width:46px}
+#board li .png{text-align:right;min-width:42px;color:var(--muted);font-size:11px;font-weight:800}
+#board li.me{color:var(--gold)}
+#board.solo li .png{display:none}
+#lbPlayers{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:4px}
+#lbPlayers li{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--parch);font-size:14px}
+#lbPlayers .ping{margin-left:auto;color:var(--muted);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
 .dbar{display:inline-block;width:70px;height:9px;border-radius:5px;background:rgba(247,240,220,.18);overflow:hidden;vertical-align:middle}
 .dbar i{display:block;height:100%;width:0;border-radius:5px;background:#9fd27a;transition:width .25s}
 #mapWrap{position:absolute;top:calc(14px + var(--sat));right:calc(14px + var(--sar));padding:6px;border-radius:14px}
@@ -150,6 +163,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <div><dt>Best lap</dt><dd id="bestTxt">–</dd></div>
       <div id="dmgRow" hidden><dt>Damage</dt><dd><span class="dbar"><i id="dmgFill"></i></span></dd></div>
     </dl>
+    <ol id="board" aria-label="Race order"></ol>
   </div>
   <div id="mapWrap" class="panel"><canvas id="minimap" width="220" height="220"></canvas></div>
   <div id="gauge" class="panel">
@@ -157,7 +171,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <div class="readout"><div id="spd">0</div><div class="unit">km/h</div></div>
     <div id="gear">1</div>
   </div>
-  <div id="tag" class="tag" hidden></div>
+  <div id="tags"></div>
   <div id="msg" class="msg"></div>
   <div id="hint">R back to track · C camera · M sound · P pause</div>
   <div id="flash"></div>
@@ -170,9 +184,9 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 
 <div id="menu" class="overlay">
   <div class="card">
-    <p class="eyebrow" id="menuEyebrow">Three laps · four cars</p>
+    <p class="eyebrow" id="menuEyebrow">Three laps · six cars</p>
     <h1>Windvale Rally</h1>
-    <p class="lede" id="menuLede">Race three rivals over the hills, under the old stone arches and round the lake. The cars have weight and grip: brake before the corners, and expect a shove when you bump someone.</p>
+    <p class="lede" id="menuLede">Race five rivals over the hills, under the old stone arches and round the lake. The cars have weight and grip: brake before the corners, and expect a shove when you bump someone.</p>
     <div class="opts">
       <div class="optrow"><span class="optlbl">Track</span>
         <div class="seg pills" role="radiogroup" aria-label="Track">
@@ -199,7 +213,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <dt><kbd>R</kbd></dt><dd>Put the car back on the track</dd>
       <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd></dt><dd>Camera · sound · pause</dd>
     </dl>
-    <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race a friend</button></div>
+    <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
     <p class="best" id="bestMenu">A game controller works too: left stick to steer, triggers for gas and brake.</p>
   </div>
 </div>
@@ -215,13 +229,14 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 
 <div id="lobby" class="overlay" hidden>
   <div class="card">
-    <p class="eyebrow">Race a friend</p>
-    <h2 id="lbTitle">Send this link to a friend</h2>
+    <p class="eyebrow">Race friends</p>
+    <h2 id="lbTitle">Send this link to your friends</h2>
     <p class="lede" id="lbLede">When they open it, you'll both line up on the start grid. They don't need to install anything or sign in.</p>
-    <div class="linkrow" id="lbLinkRow"><input id="lbLink" class="field" readonly aria-label="Link for your friend" value="Setting up the link…"><button type="button" id="lbCopy" class="ghost" disabled>Copy link</button></div>
+    <div class="linkrow" id="lbLinkRow"><input id="lbLink" class="field" readonly aria-label="Link for your friends" value="Setting up the link…"><button type="button" id="lbCopy" class="ghost" disabled>Copy link</button></div>
     <p id="lbStatus" class="status" role="status" aria-live="polite"></p>
+    <ul id="lbPlayers" aria-label="Players" hidden></ul>
     <div class="opts">
-      <div class="optrow"><label class="optlbl" for="lbName">Your name</label><input id="lbName" class="field" maxlength="14" autocomplete="nickname" placeholder="Shown to your friend"></div>
+      <div class="optrow"><label class="optlbl" for="lbName">Your name</label><input id="lbName" class="field" maxlength="14" autocomplete="nickname" placeholder="Shown to the others"></div>
       <div class="optrow" id="lbRivalsRow"><span class="optlbl">Computer rivals</span>
         <div class="seg" role="radiogroup" aria-label="Computer rivals">
           <button type="button" role="radio" id="rv0" aria-checked="false">None</button>
@@ -289,7 +304,7 @@ const store = {
 const ARDEN_PTS = [-117.5,-338.1,0.0,-120.7,-343.2,-0.0,-123.9,-348.3,-0.0,-127.0,-353.4,-0.0,-130.2,-358.5,-0.1,-133.4,-363.5,-0.1,-136.6,-368.6,-0.1,-139.8,-373.7,-0.2,-142.9,-378.8,-0.2,-146.1,-383.9,-0.3,-149.3,-389.0,-0.3,-152.5,-394.1,-0.4,-155.7,-399.1,-0.4,-158.8,-404.2,-0.5,-162.0,-409.3,-0.6,-165.2,-414.4,-0.6,-168.4,-419.5,-0.7,-171.6,-424.6,-0.8,-174.8,-429.6,-0.8,-178.0,-434.7,-0.9,-181.2,-439.8,-1.0,-184.4,-444.9,-1.0,-187.6,-449.9,-1.1,-190.8,-455.0,-1.1,-193.9,-460.1,-1.2,-197.1,-465.2,-1.2,-200.3,-470.3,-1.3,-203.5,-475.4,-1.3,-206.2,-480.7,-1.4,-206.8,-486.6,-1.4,-205.4,-492.4,-1.5,-201.8,-497.2,-1.5,-196.5,-500.1,-1.6,-190.7,-501.3,-1.7,-184.9,-500.1,-1.8,-179.3,-497.7,-1.9,-173.8,-495.3,-2.1,-168.3,-492.9,-2.3,-162.8,-490.5,-2.5,-157.4,-488.0,-2.7,-152.0,-485.5,-2.9,-146.6,-482.8,-3.1,-141.2,-480.1,-3.3,-135.9,-477.3,-3.6,-130.7,-474.4,-3.8,-125.5,-471.4,-4.1,-120.3,-468.3,-4.3,-115.2,-465.2,-4.6,-110.2,-461.9,-4.8,-105.2,-458.5,-5.0,-100.3,-455.1,-5.3,-95.5,-451.6,-5.5,-90.7,-448.0,-5.7,-85.9,-444.4,-5.9,-81.1,-440.7,-6.1,-76.5,-436.9,-6.3,-72.0,-432.9,-6.5,-67.6,-428.8,-6.6,-63.4,-424.6,-6.7,-59.2,-420.3,-6.8,-55.1,-415.9,-6.9,-51.0,-411.5,-7.0,-46.9,-407.1,-7.0,-42.9,-402.7,-7.0,-38.8,-398.3,-7.1,-34.8,-393.9,-7.2,-30.7,-389.5,-7.4,-26.6,-385.0,-7.6,-22.6,-380.6,-7.9,-18.5,-376.2,-8.1,-14.5,-371.8,-8.4,-10.5,-367.3,-8.8,-6.4,-362.9,-9.1,-2.4,-358.5,-9.4,1.7,-354.0,-9.8,5.7,-349.6,-10.1,9.7,-345.2,-10.4,13.8,-340.7,-10.7,17.8,-336.3,-11.0,21.9,-331.9,-11.3,26.0,-327.5,-11.5,30.1,-323.1,-11.7,34.3,-318.9,-11.8,38.8,-314.8,-11.9,43.5,-311.1,-11.9,48.5,-307.9,-11.7,53.8,-305.0,-11.2,59.0,-302.1,-10.5,64.2,-299.1,-9.6,69.2,-295.7,-8.6,73.9,-292.0,-7.6,78.2,-287.8,-6.6,81.9,-283.1,-5.9,85.3,-278.2,-5.3,88.2,-272.9,-4.9,90.8,-267.5,-4.5,92.9,-261.9,-3.9,94.7,-256.2,-3.0,96.2,-250.4,-2.0,97.4,-244.5,-0.8,98.5,-238.6,0.3,99.8,-232.7,1.3,101.4,-227.0,2.1,103.5,-221.4,2.6,106.2,-216.0,2.9,109.2,-210.8,3.1,112.5,-205.8,3.2,115.9,-200.8,3.3,119.3,-195.9,3.5,122.8,-191.0,3.7,126.2,-186.1,3.9,129.6,-181.2,4.2,133.1,-176.2,4.5,136.5,-171.3,4.7,139.9,-166.4,5.0,143.3,-161.5,5.2,146.8,-156.6,5.4,150.2,-151.6,5.6,153.7,-146.7,5.8,157.1,-141.8,5.9,160.5,-136.9,6.0,164.0,-132.0,6.0,167.4,-127.1,6.1,170.8,-122.1,6.1,174.2,-117.2,6.2,177.6,-112.2,6.3,180.9,-107.2,6.4,184.1,-102.1,6.6,187.1,-97.0,6.8,189.9,-91.7,7.0,192.5,-86.3,7.2,195.0,-80.8,7.4,197.2,-75.2,7.7,199.3,-69.6,7.9,201.2,-63.9,8.2,203.2,-58.2,8.5,205.1,-52.6,8.8,207.0,-46.9,9.1,208.8,-41.2,9.4,210.7,-35.5,9.7,212.6,-29.8,10.1,214.5,-24.1,10.4,216.4,-18.4,10.7,218.2,-12.7,11.0,220.1,-7.0,11.4,222.0,-1.3,11.7,223.9,4.4,12.0,225.8,10.1,12.3,227.7,15.8,12.6,229.6,21.5,12.9,231.4,27.2,13.1,233.3,32.9,13.4,235.2,38.6,13.6,237.1,44.3,13.9,239.0,49.9,14.1,240.9,55.6,14.3,242.8,61.3,14.5,244.7,67.0,14.6,246.5,72.7,14.7,248.4,78.4,14.8,250.3,84.1,14.9,252.2,89.8,15.0,254.1,95.5,15.0,255.9,101.2,15.0,257.8,106.9,15.1,259.7,112.6,15.2,261.6,118.3,15.3,263.5,124.0,15.4,265.3,129.7,15.5,267.2,135.4,15.7,269.1,141.1,15.9,271.0,146.8,16.2,272.8,152.5,16.4,274.7,158.2,16.7,276.6,163.9,16.9,278.5,169.6,17.2,280.4,175.3,17.5,282.2,181.0,17.8,284.1,186.7,18.1,286.0,192.4,18.4,287.9,198.1,18.7,289.7,203.8,19.1,291.6,209.4,19.4,293.5,215.1,19.7,295.4,220.8,20.0,297.3,226.5,20.3,299.2,232.2,20.6,301.0,237.9,20.8,302.9,243.6,21.1,304.8,249.3,21.3,306.7,255.0,21.6,308.6,260.7,21.8,310.5,266.4,21.9,312.3,272.1,22.1,314.1,277.8,22.2,315.7,283.6,22.3,316.6,289.5,22.4,316.5,295.5,22.5,315.0,301.3,22.5,311.9,306.4,22.5,307.8,310.8,22.4,303.1,314.5,22.3,298.5,318.3,22.2,294.5,322.8,22.1,291.6,328.0,21.9,289.9,333.8,21.8,289.6,339.8,21.6,290.4,345.7,21.4,291.8,351.5,21.2,293.5,357.3,21.1,295.1,363.1,20.9,296.8,368.8,20.7,298.5,374.6,20.6,300.2,380.3,20.4,301.5,386.2,20.3,302.3,392.1,20.2,302.2,398.1,20.1,300.9,404.0,20.0,298.4,409.4,20.0,294.8,414.2,20.0,290.4,418.3,19.9,285.7,422.0,19.7,280.9,425.6,19.5,276.1,429.2,19.3,271.3,432.8,19.0,266.5,436.4,18.6,261.8,440.0,18.2,257.0,443.7,17.8,252.2,447.3,17.4,247.4,450.9,16.9,242.7,454.6,16.5,237.9,458.2,16.0,233.1,461.8,15.5,228.3,465.5,15.0,223.6,469.1,14.5,218.8,472.7,14.1,214.0,476.3,13.6,209.2,479.9,13.2,204.4,483.6,12.8,199.7,487.2,12.4,194.9,490.9,12.0,190.1,494.5,11.7,185.3,498.1,11.5,180.5,501.6,11.3,175.5,504.9,11.1,170.1,507.6,11.0,164.3,509.0,11.0,158.3,508.9,10.9,152.5,507.4,10.9,147.1,504.8,10.7,142.5,501.0,10.6,139.0,496.2,10.4,136.8,490.6,10.1,136.2,484.6,9.9,137.1,478.7,9.6,139.4,473.2,9.3,142.9,468.3,9.0,147.2,464.2,8.8,152.0,460.6,8.5,157.0,457.3,8.2,162.1,454.1,7.9,167.2,450.9,7.6,172.2,447.7,7.3,177.2,444.4,7.1,182.2,441.1,6.8,187.2,437.7,6.6,192.1,434.2,6.4,196.8,430.5,6.3,201.0,426.2,6.1,204.2,421.2,6.1,206.2,415.6,6.0,206.9,409.6,6.0,206.3,403.7,5.9,204.9,397.8,5.9,203.0,392.1,5.8,200.8,386.5,5.7,198.7,381.0,5.6,196.5,375.4,5.4,194.3,369.8,5.3,192.2,364.2,5.1,190.0,358.6,4.9,187.9,353.0,4.7,185.8,347.3,4.5,183.8,341.7,4.3,181.8,336.0,4.0,179.9,330.3,3.7,178.2,324.6,3.5,176.5,318.8,3.2,174.9,313.0,2.9,173.4,307.2,2.6,172.0,301.4,2.3,170.7,295.6,2.0,169.3,289.7,1.7,168.0,283.9,1.4,166.7,278.0,1.1,165.4,272.1,0.8,164.1,266.3,0.5,162.8,260.4,0.2,161.5,254.6,-0.1,160.2,248.7,-0.4,158.9,242.9,-0.7,157.6,237.0,-1.0,156.3,231.2,-1.3,155.0,225.3,-1.6,153.7,219.5,-1.8,152.4,213.6,-2.1,151.2,207.7,-2.3,149.9,201.8,-2.6,148.7,196.0,-2.8,147.3,190.2,-3.0,145.5,184.4,-3.2,143.4,178.8,-3.3,140.7,173.5,-3.5,137.4,168.5,-3.6,133.5,163.9,-3.8,129.0,159.9,-3.8,124.1,156.5,-3.9,118.8,153.7,-4.0,113.2,151.5,-4.0,107.4,150.0,-4.1,101.4,149.3,-4.2,95.5,148.9,-4.5,89.5,148.6,-4.8,83.5,148.4,-5.2,77.5,148.4,-5.6,71.5,148.5,-6.0,65.5,149.0,-6.3,59.6,149.9,-6.6,53.7,151.3,-6.8,48.0,153.1,-7.0,42.5,155.4,-7.0,37.2,158.2,-7.0,32.2,161.5,-7.1,27.4,165.1,-7.2,22.9,169.1,-7.2,18.7,173.4,-7.3,14.9,178.0,-7.5,11.4,182.9,-7.6,8.4,188.1,-7.7,5.7,193.4,-7.9,3.3,198.9,-8.0,1.1,204.5,-8.2,-0.9,210.2,-8.4,-2.8,215.8,-8.6,-4.7,221.5,-8.8,-6.7,227.2,-9.0,-8.8,232.8,-9.2,-10.8,238.5,-9.5,-12.8,244.1,-9.7,-14.9,249.8,-9.9,-16.9,255.4,-10.2,-18.9,261.1,-10.4,-20.9,266.7,-10.6,-22.9,272.4,-10.9,-24.9,278.0,-11.1,-26.9,283.7,-11.3,-29.0,289.3,-11.6,-31.0,294.9,-11.8,-33.0,300.6,-12.0,-35.0,306.2,-12.2,-37.0,311.9,-12.4,-39.1,317.5,-12.6,-41.1,323.2,-12.8,-43.1,328.8,-13.0,-45.1,334.5,-13.1,-47.2,340.1,-13.3,-49.6,345.6,-13.4,-52.5,350.9,-13.6,-56.0,355.7,-13.7,-60.2,360.0,-13.8,-65.1,363.5,-13.9,-70.4,366.1,-13.9,-76.2,367.8,-14.0,-82.2,368.4,-14.0,-88.1,367.9,-14.1,-94.0,366.5,-14.2,-99.6,364.4,-14.3,-105.1,362.0,-14.6,-110.4,359.2,-14.9,-115.8,356.5,-15.2,-121.4,354.4,-15.5,-127.2,353.1,-15.7,-133.2,352.7,-15.9,-139.2,353.4,-16.0,-144.9,355.1,-16.0,-150.3,357.7,-16.1,-155.2,361.1,-16.3,-159.6,365.2,-16.5,-163.3,369.9,-16.7,-166.5,375.0,-17.0,-169.5,380.2,-17.3,-172.5,385.4,-17.7,-175.4,390.6,-18.0,-178.4,395.8,-18.4,-181.3,401.1,-18.8,-184.4,406.2,-19.2,-187.4,411.4,-19.6,-190.5,416.6,-20.0,-193.5,421.7,-20.4,-196.6,426.9,-20.7,-199.6,432.0,-21.1,-202.7,437.2,-21.4,-205.7,442.4,-21.7,-208.7,447.6,-21.9,-212.1,452.6,-22.2,-215.9,457.2,-22.3,-220.5,460.9,-22.4,-226.0,463.4,-22.5,-231.9,464.4,-22.5,-237.9,463.9,-22.5,-243.6,462.1,-22.5,-248.9,459.4,-22.5,-254.0,456.2,-22.4,-259.1,453.0,-22.4,-264.1,449.7,-22.4,-269.1,446.4,-22.3,-274.1,443.1,-22.3,-279.1,439.9,-22.3,-284.2,436.6,-22.2,-289.2,433.4,-22.2,-294.2,430.0,-22.2,-299.0,426.4,-22.1,-303.3,422.3,-22.1,-307.2,417.6,-22.1,-310.4,412.6,-22.1,-313.0,407.2,-22.0,-315.1,401.6,-22.0,-316.4,395.7,-22.0,-317.0,389.8,-22.0,-316.8,383.8,-22.0,-315.9,377.8,-22.0,-314.5,372.0,-22.0,-312.8,366.3,-21.9,-310.9,360.6,-21.9,-309.1,354.9,-21.9,-307.1,349.2,-21.8,-305.0,343.6,-21.7,-302.8,338.0,-21.7,-300.4,332.5,-21.6,-297.9,327.1,-21.5,-295.1,321.7,-21.4,-292.1,316.5,-21.3,-289.0,311.4,-21.3,-285.7,306.4,-21.1,-282.3,301.5,-21.0,-278.7,296.7,-20.9,-275.0,291.9,-20.8,-271.2,287.3,-20.7,-267.3,282.8,-20.6,-263.3,278.3,-20.5,-259.3,273.8,-20.4,-255.2,269.4,-20.2,-251.1,265.0,-20.1,-247.1,260.6,-20.0,-243.0,256.2,-19.9,-238.9,251.8,-19.7,-234.7,247.6,-19.6,-230.3,243.4,-19.5,-225.9,239.4,-19.4,-221.2,235.6,-19.3,-216.5,232.0,-19.1,-211.6,228.5,-19.0,-206.6,225.2,-18.9,-201.5,222.0,-18.8,-196.3,219.0,-18.7,-191.1,216.0,-18.6,-185.9,213.0,-18.5,-180.7,210.1,-18.5,-175.5,207.1,-18.4,-170.3,204.1,-18.3,-165.1,201.1,-18.2,-159.9,198.1,-18.2,-154.7,195.1,-18.1,-149.5,192.0,-18.1,-144.3,189.1,-18.1,-139.1,186.1,-18.0,-133.8,183.3,-18.0,-128.6,180.4,-18.0,-123.3,177.4,-18.0,-118.2,174.3,-17.9,-113.3,170.9,-17.9,-108.4,167.4,-17.7,-103.8,163.6,-17.6,-99.3,159.6,-17.5,-94.9,155.5,-17.3,-90.7,151.2,-17.1,-86.7,146.8,-16.8,-82.8,142.2,-16.6,-79.2,137.4,-16.3,-75.7,132.5,-16.1,-72.5,127.5,-15.8,-69.5,122.3,-15.5,-66.8,116.9,-15.2,-64.2,111.5,-14.9,-61.8,106.0,-14.6,-59.5,100.5,-14.3,-57.3,94.9,-14.0,-55.1,89.3,-13.7,-52.8,83.8,-13.4,-50.6,78.2,-13.1,-48.3,72.6,-12.8,-46.1,67.1,-12.6,-43.8,61.5,-12.3,-41.6,56.0,-12.1,-39.3,50.4,-11.9,-37.1,44.8,-11.7,-35.0,39.2,-11.5,-33.2,33.5,-11.3,-31.9,27.6,-11.2,-31.0,21.7,-11.1,-30.6,15.7,-11.1,-30.7,9.7,-11.0,-31.4,3.8,-11.0,-32.7,-2.1,-11.0,-34.5,-7.8,-10.9,-36.5,-13.5,-10.8,-38.7,-19.0,-10.7,-41.0,-24.6,-10.6,-43.3,-30.1,-10.5,-45.7,-35.6,-10.3,-48.1,-41.1,-10.1,-50.4,-46.7,-9.9,-52.8,-52.2,-9.7,-55.1,-57.7,-9.5,-57.5,-63.2,-9.3,-59.8,-68.7,-9.0,-62.2,-74.3,-8.8,-64.5,-79.8,-8.5,-66.8,-85.3,-8.2,-69.2,-90.8,-8.0,-71.5,-96.3,-7.7,-73.8,-101.9,-7.4,-76.1,-107.4,-7.1,-78.2,-113.0,-6.8,-80.2,-118.7,-6.5,-82.0,-124.4,-6.2,-83.6,-130.2,-5.9,-85.0,-136.0,-5.6,-86.3,-141.9,-5.3,-87.5,-147.8,-5.0,-88.5,-153.7,-4.7,-89.5,-159.6,-4.5,-90.3,-165.5,-4.2,-91.1,-171.5,-3.9,-91.9,-177.4,-3.7,-92.6,-183.4,-3.5,-93.3,-189.4,-3.2,-94.0,-195.3,-3.0,-94.7,-201.3,-2.8,-95.4,-207.2,-2.7,-96.2,-213.2,-2.5,-96.9,-219.1,-2.4,-97.7,-225.1,-2.3,-98.3,-231.0,-2.2,-98.2,-237.0,-2.1,-96.8,-242.9,-2.0,-93.4,-247.8,-2.0,-88.5,-251.1,-2.0,-83.4,-254.2,-1.9,-79.1,-258.4,-1.8,-76.6,-263.8,-1.6,-76.5,-269.8,-1.4,-77.9,-275.6,-1.3,-81.1,-280.7,-1.1,-84.3,-285.8,-1.0,-87.5,-290.9,-0.8,-90.7,-295.9,-0.7,-93.9,-301.0,-0.6,-97.1,-306.0,-0.4,-100.4,-311.1,-0.3,-103.6,-316.2,-0.2,-106.8,-321.2,-0.1,-110.0,-326.3,-0.1,-113.2,-331.4,-0.0,-116.4,-336.4,-0.0];
 const TRACKS = {
   windvale: { id: 'windvale', name: 'Windvale', banner: 'WINDVALE  RALLY', laps: 3, tarmac: false, half: 600, grid: 3, hw: 7,
-    lede: 'Race three rivals over the hills, under the old stone arches and round the lake. The cars have weight and grip: brake before the corners, and expect a shove when you bump someone.' },
+    lede: 'Race five rivals over the hills, under the old stone arches and round the lake. The cars have weight and grip: brake before the corners, and expect a shove when you bump someone.' },
   ardenwood: { id: 'ardenwood', name: 'Ardenwood Ring', banner: 'ARDENWOOD  RING', laps: 2, tarmac: true, half: 780, grid: 3.9, hw: 6.5,
     lede: 'A tarmac circuit through the pine hills, laid out like Spa-Francorchamps at half size: down to Eau Rouge, up the Kemmel straight, round Pouhon and back through Blanchimont. Ride the kerbs, but keep off the grass: it is slippery.' },
   kaiserstadt: { id: 'kaiserstadt', name: 'Kaiserstadt', banner: 'KAISERSTADT', laps: 2, tarmac: true, street: true, half: 760, grid: 3.8, hw: 6,
@@ -1798,9 +1813,11 @@ const SPECS = [
   { name: 'Tobin', body: 0xe9b44c, accent: 0x3d405b, helmet: 0x9b2226, scarf: 0xe76f51, skill: 0.97, css: '#e9b44c' },
   { name: 'Sel', body: 0x8e6bbf, accent: 0xd8eef0, helmet: 0xf4a261, scarf: 0x9ad1d4, skill: 0.94, css: '#8e6bbf' },
   { name: 'You', body: 0xe4572e, accent: 0xf6d77a, helmet: 0xfaf7ee, scarf: 0xf6d77a, skill: 0.92, css: '#e4572e', player: true },
-  { name: 'Friend', body: 0x3f7fd0, accent: 0xf4efe0, helmet: 0x2b2d42, scarf: 0xffd166, skill: 0.92, css: '#3f7fd0' },
+  { name: 'Bram', body: 0x3f7fd0, accent: 0xf4efe0, helmet: 0x2b2d42, scarf: 0xffd166, skill: 0.955, css: '#3f7fd0' },
+  { name: 'Juno', body: 0xe56b9f, accent: 0xfdf0d5, helmet: 0x3d2b56, scarf: 0x8ecae6, skill: 0.925, css: '#e56b9f' },
 ];
-// every car that can appear; `cars` is the set racing right now (four alone, up to five with a friend)
+// every car that can appear; `cars` is the set racing right now (six, unless the host chose no computer rivals)
+const MARK = 5; // a timing mark every 5 track points (10 m): each car's race time there gives the gaps between cars
 const ALL = SPECS.map((s, id) => {
   const mesh = buildCarMesh(s); scene.add(mesh.root);
   return { id, spec: s, name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
@@ -1812,39 +1829,40 @@ const ALL = SPECS.map((s, id) => {
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
     lane: 0, baseLane: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
     skid: [null, null, null, null], hitCool: 0,
-    dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0 }; // damage, from 0 (none) to 1 (wrecked)
+    dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
+    seat: -1, prog: 0, markK: -1, marks: new Float32Array(Math.ceil(((LAPS + 1) * N) / MARK) + 8) }; // for the time gaps between cars
 });
-// who is on the grid. Alone: three rivals and you. With a friend: the host's car (red) and the friend's car (blue),
-// plus the rivals if the host wants them. The host's computer drives the rivals; each player's computer drives their own car,
-// and the other cars are "remote": moved by updates over the link.
-const SOLO_SLOTS = [{ back: 4, lane: 3.3 }, { back: 4, lane: -3.3 }, { back: 10, lane: 3.3 }, { back: 10, lane: -3.3 }];
-const DUO_SLOTS = [{ back: 4, lane: 3.3 }, { back: 4, lane: -3.3 }];
-const FIVE_SLOTS = [{ back: 4, lane: 3.3 }, { back: 4, lane: -3.3 }, { back: 10, lane: 0 }, { back: 16, lane: 3.3 }, { back: 16, lane: -3.3 }];
-let cars = [], player = ALL[3], friend = null;
-function setRoster(mode, rivals = true) {
-  const host = ALL[3], guest = ALL[4];
-  cars = mode === 'solo' ? ALL.slice(0, 4) : [...(rivals ? ALL.slice(0, 3) : []), host, guest];
-  player = mode === 'guest' ? guest : host;
-  friend = mode === 'solo' ? null : mode === 'guest' ? host : guest;
-  const slots = mode === 'solo' ? SOLO_SLOTS : rivals ? FIVE_SLOTS : DUO_SLOTS;
+// six places on the grid, in rows of two: computer rivals start in front, people behind them
+const MAX_PLAYERS = 6;
+const GRID_SLOTS = [{ back: 4, lane: 3.3 }, { back: 4, lane: -3.3 }, { back: 10, lane: 3.3 }, { back: 10, lane: -3.3 }, { back: 16, lane: 3.3 }, { back: 16, lane: -3.3 }];
+// the car each person drives, by seat (0 is the host, or you alone): red, blue, teal, gold, purple, pink.
+// The computer drives the cars nobody has, fastest rivals first
+const SEAT_CAR = [3, 4, 0, 1, 2, 5], AI_ORDER = [0, 1, 4, 2, 5];
+let cars = [], player = ALL[3];
+// who is on the grid. seats: the seats people have; mySeat: this computer's; rivals: whether computer rivals fill the
+// other places, up to six cars. The host's computer drives the rivals, each person's computer drives their own car,
+// and every other car is "remote": moved by the updates that come over the link
+function setRoster(seats, mySeat, rivals = true) {
+  const people = seats.map((s) => ALL[SEAT_CAR[s]]);
+  cars = [...(rivals ? AI_ORDER.map((id) => ALL[id]).filter((c) => !people.includes(c)) : []), ...people];
+  player = ALL[SEAT_CAR[mySeat]];
   for (const c of ALL) {
     c.active = cars.includes(c); c.mesh.root.visible = c.active; c.skid.fill(null);
-    c.isPlayer = c === player; c.human = c === host || (mode !== 'solo' && c === guest);
-    c.remote = c.active && (mode === 'guest' ? c !== player : c === friend);
-    c.net.has = false;
+    c.isPlayer = c === player; c.human = people.includes(c); c.seat = c.human ? seats[people.indexOf(c)] : -1;
+    c.remote = c.active && c !== player && (mySeat !== 0 || c.human);
+    c.net.has = false; c.net.lag = 0;
   }
-  cars.forEach((c, k) => { c.slot = slots[k]; });
+  cars.forEach((c, k) => { c.slot = GRID_SLOTS[k]; });
   applyNames();
 }
-function applyNames() { ALL[3].name = ALL[4].name = 'You'; if (friend) friend.name = (mp && mp.friendName) || 'Friend'; }
+function applyNames() { for (const c of ALL) c.name = c.isPlayer ? 'You' : c.human ? seatName(c.seat) : c.spec.name; }
 function dropCar(c) {
   if (!c) return;
-  cars = cars.filter((o) => o !== c); c.active = false; c.remote = false; c.mesh.root.visible = false; c.skid.fill(null);
-  if (friend === c) friend = null;
+  cars = cars.filter((o) => o !== c); c.active = false; c.remote = false; c.human = false; c.mesh.root.visible = false; c.skid.fill(null);
   finishOrder = finishOrder.filter((o) => o !== c);
   $('posOf').textContent = `of ${cars.length}`;
 }
-setRoster('solo');
+setRoster([0], 0);
 
 /* ============================== driving physics ============================== */
 // where the car is on the track, and what it is driving on: road, kerb or grass. A kerb counts when a wheel is on it
@@ -1958,7 +1976,7 @@ function applySteer(c, dt, target) {
 const angDiff = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; return d; };
 let simT = 0;
 function proxyStep(c, dt) {
-  const n = c.net, age = simT - n.at + (mp ? mp.lag : 0), a = Math.min(age, 0.5);
+  const n = c.net, age = simT - n.at + (n.lag || 0), a = Math.min(age, 0.5);
   const tx = n.x + n.vx * a, tz = n.z + n.vz * a, tyaw = n.yaw + n.w * a;
   if (age > 0.7) { c.vx = c.vz = c.w = 0; } else { c.vx = n.vx; c.vz = n.vz; c.w = n.w; }
   c.x += c.vx * dt; c.z += c.vz * dt; c.yaw += c.w * dt;
@@ -2143,7 +2161,8 @@ function resetRace() {
   cars.forEach((c, k) => {
     placeCar(c, -c.slot.back, c.slot.lane);
     Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
-    c.baseLane = c.human ? 0 : [2.6, -2.6, 0.4][k] ?? 0; c.lane = c.slot.lane;
+    c.baseLane = c.human ? 0 : [2.6, -2.6, 0.4, 1.6, -1.6][k] ?? 0; c.lane = c.slot.lane;
+    c.marks.fill(0); c.markK = -1; c.prog = 0;
     c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty]; c.skillNow = c.skill;
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false });
     c.assist = c.isPlayer ? assistOn : true;
@@ -2170,7 +2189,8 @@ function updateRace(dt) {
     if (c.remote) {
       // laps and checkpoints of a car driven elsewhere come from that computer's updates
       const i = c.net.has ? c.net.idx : c.idx;
-      c.score = c.finished ? 1e9 - c.finishTime : c.lap * N + (c.cp === 0 && i > N / 2 ? i - N : i);
+      c.prog = c.lap * N + (c.cp === 0 && i > N / 2 ? i - N : i); markTime(c, racing);
+      c.score = c.finished ? 1e9 - c.finishTime : c.prog;
       if (c.finished && !finishOrder.includes(c)) finishOrder.push(c);
       continue;
     }
@@ -2180,7 +2200,8 @@ function updateRace(dt) {
       if (c.prevIdx > N * 0.85 && i < N * 0.15 && c.cp >= 3) completeLap(c);
     }
     c.prevIdx = i;
-    c.score = c.finished ? 1e9 - c.finishTime : c.lap * N + (c.cp === 0 && i > N / 2 ? i - N : i);
+    c.prog = c.lap * N + (c.cp === 0 && i > N / 2 ? i - N : i); markTime(c, racing);
+    c.score = c.finished ? 1e9 - c.finishTime : c.prog;
     if (!racing) continue;
     const sp = Math.hypot(c.vx, c.vz);
     if (sp < 1.5 && c.startDelay <= 0) c.stuckT += dt; else c.stuckT = 0;
@@ -2192,6 +2213,21 @@ function updateRace(dt) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
     if (dot < -0.4 && Math.hypot(player.vx, player.vz) > 4 && !player.auto) player.wrongT += dt; else player.wrongT = 0;
   }
+}
+// note the race time as a car passes each timing mark
+function markTime(c, racing) {
+  if (!racing) return;
+  const k = Math.min(Math.floor(c.prog / MARK), c.marks.length - 1);
+  while (c.markK < k) { c.markK++; if (c.markK >= 0) c.marks[c.markK] = raceT; }
+}
+// how many seconds car b is behind car a: the time since a passed the spot where b is now
+function gapBehind(a, b) {
+  if (a.finished && b.finished) return b.finishTime - a.finishTime;
+  const f = b.prog / MARK, k = Math.floor(f);
+  if (k < 0 || k > a.markK) return null;
+  if (k < a.markK) return raceT - (a.marks[k] + (a.marks[k + 1] - a.marks[k]) * (f - k));
+  const span = a.prog - k * MARK; // less than one mark apart: a is somewhere between b and the next mark
+  return span <= 0 ? 0 : (raceT - a.marks[k]) * (1 - (b.prog - k * MARK) / span);
 }
 const suffix = (n) => (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
 const fmt = (t) => { if (!isFinite(t)) return '–'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; };
@@ -2363,13 +2399,13 @@ function beginRace() {
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
 }
-function startRace() { if (mp) return; saveSettings(); raceDamage = damageOn; setRoster('solo'); beginRace(); }
+function startRace() { if (mp) return; saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
   if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
 }
 function toMenu() {
-  state = 'menu'; loadSettings(); setRoster('solo'); resetRace();
+  state = 'menu'; loadSettings(); setRoster([0], 0); resetRace();
   for (const id of ['hud', 'touch', 'results', 'pause', 'lobby']) $(id).hidden = true;
   $('menu').hidden = false; updateMenuBest();
 }
@@ -2377,13 +2413,13 @@ let pausedFrom = null;
 function setPauseText(multi) {
   $('pauseEyebrow').textContent = multi ? 'Race menu' : 'Paused';
   $('pauseTitle').textContent = multi ? 'The race keeps going' : 'Take a breath';
-  $('pauseLede').textContent = multi ? "You're racing a friend, so the clock can't stop." : 'The race clock is stopped.';
+  $('pauseLede').textContent = multi ? "You're racing friends, so the clock can't stop." : 'The race clock is stopped.';
   $('restartBtn').hidden = multi && mp.role !== 'host';
-  $('restartBtn').textContent = multi ? 'Restart for both' : 'Restart race';
+  $('restartBtn').textContent = multi ? 'Restart for everyone' : 'Restart race';
   $('quitBtn').textContent = multi ? (mp.role === 'host' ? 'Back to the lobby' : 'Leave the race') : 'Back to menu';
 }
 function togglePause(forceOn) {
-  if (mp?.inRace) { // with a friend the race can't stop, so this only opens a menu over it
+  if (mp?.inRace) { // with friends the race can't stop, so this only opens a menu over it
     if (forceOn || (state !== 'race' && state !== 'countdown')) return;
     const p = $('pause'); if (p.hidden) setPauseText(true); p.hidden = !p.hidden; return;
   }
@@ -2402,8 +2438,8 @@ function showResults() {
     tb.append(tr);
   });
   const again = $('againBtn');
-  if (mp?.role === 'guest') { again.disabled = true; setText('againBtn', `Waiting for ${friendLabel(true)}…`); setText('menuBtn', 'Leave'); }
-  else if (mp) { again.disabled = !mp.open; setText('againBtn', 'Race again'); setText('menuBtn', 'Back to the lobby'); }
+  if (mp?.role === 'guest') { again.disabled = true; setText('againBtn', `Waiting for ${hostName(true)}…`); setText('menuBtn', 'Leave'); }
+  else if (mp) { again.disabled = !mp.guests.some((g) => g.hello); setText('againBtn', 'Race again'); setText('menuBtn', 'Back to the lobby'); }
   else { again.disabled = false; setText('againBtn', 'Race again'); setText('menuBtn', 'Change settings'); }
 }
 const backOut = () => { if (!mp) toMenu(); else if (mp.role === 'host') hostToLobby(); else leaveFriend(); };
@@ -2422,48 +2458,66 @@ $('resumeBtn').addEventListener('click', () => { if (mp?.inRace) $('pause').hidd
 $('restartBtn').addEventListener('click', () => { $('pause').hidden = true; if (!mp) startRace(); else if (mp.role === 'host') hostStart(); });
 $('quitBtn').addEventListener('click', backOut);
 
-/* ============================== race a friend: link multiplayer ==============================
-   The host's page makes a random room code and shows a link with it. Two ways to connect, tried in this order:
+/* ============================== racing friends: link multiplayer ==============================
+   One person hosts: their page makes a random room code and shows a link with it, and up to five friends open it.
+   The host's page is the hub. Each friend's page talks only to the host's, and the host's page passes on what the
+   others need: every car's position, 30 times a second. A friend connects in one of two ways, tried in this order:
    1. Direct: the code is registered with the free PeerJS matchmaking server, and the friend's page opens a direct
       browser-to-browser connection to the host (WebRTC). Fastest, but some networks and VPNs block it.
-   2. Relay: both pages also open an ordinary secure WebSocket (like any website) to our own small relay server
-      (relay/worker.js, on Cloudflare), which passes the game messages along. The friend's page switches to it by
-      itself if the direct connection hasn't worked within a few seconds. */
+   2. Relay: the host's page and the friend's page also open an ordinary secure WebSocket (like any website) to our own
+      small relay server (relay/worker.js, on Cloudflare), which passes the game messages along. The friend's page
+      switches to it by itself if the direct connection hasn't worked within a few seconds.
+   Some friends can be connected directly and others through the relay, in the same race. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
-const PROTO = 3, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PROTO = 4, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
 // a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
 const RELAY_URL = (LOCAL_PAGE && QS.get('relay')) || 'wss://windvale-relay.indvale-ally.workers.dev';
 const TRY_DIRECT = !(LOCAL_PAGE && QS.get('direct') === '0'), DIRECT_WAIT = 6000;
-const TXT_BLOCKED = "Couldn't connect to your friend, either directly or through the relay server. Check your internet connection, then try again.";
-const TXT_NOT_FOUND = "Couldn't find that race. Your friend may have closed the page, or the link is old. Ask them for a new link.";
-const TXT_FULL = 'That race already has two players.';
+const TXT_BLOCKED = "Couldn't connect to the race, either directly or through the relay server. Check your internet connection, then try again.";
+const TXT_NOT_FOUND = "Couldn't find that race. The host may have closed the page, or the link is old. Ask them for a new link.";
+const TXT_FULL = 'That race already has six players.';
+const TXT_VERSION = "The host's page is a different version of the game. Everyone, please reload the page.";
 let mp = null, pendingJoin = null, rivalPick = 1, peerLoad = null;
-// one player's line to the relay room for this race. Looks like a PeerJS connection to the rest of the code (on/send/close).
+// a line to the relay room for this race. For a friend it looks like a PeerJS connection to the host (on/send/close).
+// For the host it carries every friend who came in this way, each known by its number in the room
 class RelayLink {
   constructor(code, role) {
-    this.h = {}; this.ready = false; this.peer = false; this.dead = false; this.full = false; this.ws = null;
-    try { this.ws = new WebSocket(`${RELAY_URL}/room/${code}?role=${role}`); } catch (e) { this.dead = true; return; }
+    this.role = role; this.h = {}; this.ready = false; this.peer = false; this.dead = false; this.full = false; this.ws = null;
+    try { this.ws = new WebSocket(`${RELAY_URL}/room2/${code}?role=${role}`); } catch (e) { this.dead = true; return; }
     this.ws.onmessage = (e) => {
-      let d; try { d = JSON.parse(e.data); } catch (err) { return; }
-      if (!d || typeof d !== 'object') return;
-      if (d._ === 'room') { this.ready = true; this.peer = !!d.peer; this.emit('room'); }
-      else if (d._ === 'peer') { this.peer = !!d.on; this.emit('peer'); }
-      else this.emit('data', d);
+      const s = e.data; if (typeof s !== 'string') return;
+      if (s[0] === '#') { let c; try { c = JSON.parse(s.slice(1)); } catch (err) { return; } if (c && typeof c === 'object') this.control(c); return; }
+      let body = s, from = 0;
+      if (role === 'host') { const bar = s.indexOf('|'); if (bar < 1) return; from = s.slice(0, bar) | 0; body = s.slice(bar + 1); }
+      let d; try { d = JSON.parse(body); } catch (err) { return; }
+      if (d && typeof d === 'object') this.emit('data', d, from);
     };
     this.ws.onclose = (e) => { clearInterval(this.ka); this.dead = true; this.ready = false; this.full = e.code === 4002; this.emit('close', e.code); };
-    this.ka = setInterval(() => this.raw('{"_":"ka"}'), 25000); // keeps idle lines from being dropped
+    this.ka = setInterval(() => this.raw('ka'), 25000); // keeps idle lines from being dropped
+  }
+  control(c) {
+    if (this.role === 'host') {
+      if (Array.isArray(c.guests)) { this.ready = true; this.emit('room'); for (const g of c.guests) this.emit('join', g | 0); }
+      else if (c.join) this.emit('join', c.join | 0);
+      else if (c.leave) this.emit('leave', c.leave | 0);
+    } else if ('you' in c) { this.ready = true; this.peer = !!c.host; this.emit('room'); }
+    else if ('host' in c) { this.peer = !!c.host; this.emit('peer'); }
   }
   on(ev, fn) { (this.h[ev] ||= []).push(fn); return this; }
-  emit(ev, x) { for (const fn of this.h[ev] || []) fn(x); }
+  emit(ev, x, y) { for (const fn of this.h[ev] || []) fn(x, y); }
   raw(s) { if (this.ws && this.ws.readyState === 1) this.ws.send(s); }
-  send(obj) { this.raw(JSON.stringify(obj)); }
+  send(obj) { this.raw(JSON.stringify(obj)); } // a friend's message to the host
+  sendTo(g, obj) { this.raw(`${g}|${JSON.stringify(obj)}`); } // the host's message to one friend
+  sendAll(text) { this.raw(`*|${text}`); } // the host's message to every friend on the relay
   close() { clearInterval(this.ka); this.dead = true; try { this.ws?.close(1000); } catch (e) { /* gone */ } }
 }
 const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14);
 let myName = cleanName(store.get('windvale.name', ''));
-const friendLabel = (mid = false) => (mp && mp.friendName) || (mid ? 'your friend' : 'Your friend');
+// what to call the person in a seat (0 is the host)
+const seatName = (seat) => (mp && mp.names[seat]) || (seat === 0 ? 'Host' : `Friend ${seat}`);
+const hostName = (mid = false) => (mp && mp.names[0]) || (mid ? 'the host' : 'The host');
 function loadPeerLib() {
   if (window.Peer) return Promise.resolve(window.Peer);
   if (!peerLoad) peerLoad = new Promise((res, rej) => {
@@ -2477,9 +2531,11 @@ function loadPeerLib() {
 function newCode() { const a = new Uint32Array(6); crypto.getRandomValues(a); let s = ''; for (const v of a) s += CODE_CHARS[v % CODE_CHARS.length]; return s; }
 const joinLink = (code) => `${location.href.split('#')[0]}#join=${code}`;
 function newSession(role, code) {
-  return { role, code, peer: null, conn: null, via: null, relay: null, open: false, hello: false, inRace: false, raceNo: role === 'host' ? 0 : -1,
-    lag: 0.05, lastRecv: 0, sendAcc: 0, friendName: '', rivals: true, diff: 1, tries: 0, recon: 0, relayFails: 0, wantRelay: false,
-    pingTimer: 0, joinTimer: 0, directTimer: 0, noHostTimer: 0 };
+  return { role, code, peer: null, relay: null, inRace: false, raceNo: role === 'host' ? 0 : -1, sendAcc: 0, pingTimer: 0,
+    names: role === 'host' ? { 0: myName } : {}, pings: {}, players: [], rivals: true, diff: 1, dmg: false, live: false,
+    tries: 0, recon: 0, relayFails: 0,
+    guests: [], // the host's friends
+    conn: null, dconn: null, via: null, open: false, hello: false, seat: -1, lag: 0.05, rtt: 0, lastRecv: 0, wantRelay: false, joinTimer: 0, directTimer: 0, noHostTimer: 0 }; // a friend's line to the host
 }
 const viaText = (my) => (my.via === 'relay' ? ' through the relay server' : ' directly');
 function netErrorText(err) {
@@ -2491,18 +2547,46 @@ function netErrorText(err) {
 function lbStatus(text, err = false) { const el = $('lbStatus'); el.textContent = text; el.classList.toggle('err', err); }
 function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 4; k++) $('rv' + k).setAttribute('aria-checked', String(k - 1 === v)); }
 function showRivalsInfo() {
-  const el = $('lbRivalsInfo'); if (!mp || mp.role !== 'guest' || !mp.open) { el.hidden = true; return; }
+  const el = $('lbRivalsInfo'); if (!mp || mp.role !== 'guest' || !mp.hello) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = (mp.rivals ? `${friendLabel()} chose three computer rivals (${['Easy', 'Normal', 'Hard'][mp.diff]}).` : `${friendLabel()} chose a race for just the two of you, with no computer rivals.`)
+  el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${['Easy', 'Normal', 'Hard'][mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
     + (mp.dmg ? ' Damage is on: crashes slow the cars down.' : ' Damage is off.');
+}
+// the people in the lobby, each with their car's colour and their ping (the time a message takes to the host's computer and back)
+function renderPlayers() {
+  const ul = $('lbPlayers'); ul.textContent = '';
+  if (!mp) { ul.hidden = true; return; }
+  const rows = mp.role === 'host'
+    ? [[0, myName || 'You'], ...mp.guests.filter((g) => g.hello).sort((a, b) => a.seat - b.seat).map((g) => [g.seat, g.name || seatName(g.seat)])]
+    : mp.players;
+  ul.hidden = rows.length === 0;
+  for (const [seat, name] of rows) {
+    const li = document.createElement('li'), dot = document.createElement('span'), nm = document.createElement('span'), pg = document.createElement('span');
+    dot.className = 'dot'; dot.style.background = ALL[SEAT_CAR[seat]].spec.css;
+    const me = mp.role === 'host' ? seat === 0 : seat === mp.seat;
+    nm.textContent = (name || seatName(seat)) + (me ? ' (you)' : '') + (seat === 0 && !me ? ' (host)' : '');
+    pg.className = 'ping'; pg.textContent = pingText(seat);
+    li.append(dot, nm, pg); ul.append(li);
+  }
+}
+function pingText(seat) {
+  if (!mp) return '';
+  if (seat === 0) return 'host';
+  const ms = mp.role === 'host' ? Math.round((mp.guests.find((g) => g.seat === seat)?.rtt || 0) * 1000) : seat === mp.seat ? Math.round(mp.rtt * 1000) : mp.pings[seat] | 0;
+  return ms > 0 ? `${ms} ms` : '…';
 }
 function refreshLobby() {
   if (!mp) return;
+  renderPlayers();
   if (mp.role === 'host') {
-    $('lbStart').disabled = !(mp.open && mp.hello);
-    if (mp.open && mp.hello) lbStatus(`${friendLabel()} is here, connected${viaText(mp)}. Start the race when you're ready.`);
-    else if ((mp.peer && mp.peer.open) || (mp.relay && mp.relay.ready)) lbStatus('Waiting for your friend to open the link…');
-  } else if (mp.open && mp.hello) { lbStatus(`Connected to ${friendLabel(true)}${viaText(mp)}. Waiting for them to start the race.`); $('lbStart').hidden = true; }
+    const n = mp.guests.filter((g) => g.hello).length;
+    $('lbStart').disabled = n === 0;
+    if (n) lbStatus(`${n === 1 ? 'One friend is' : `${n} friends are`} here. Start the race when everyone is ready${n < MAX_PLAYERS - 1 ? ', or wait for more' : ''}.`);
+    else if ((mp.peer && mp.peer.open) || (mp.relay && mp.relay.ready)) lbStatus('Waiting for friends to open the link…');
+  } else if (mp.open && mp.hello) {
+    lbStatus(mp.live ? `${hostName()}'s race is under way. You'll join the next one.` : `Connected to ${hostName(true)}${viaText(mp)}. Waiting for them to start the race.`);
+    $('lbStart').hidden = true;
+  }
   showRivalsInfo();
 }
 function showLobby(role) {
@@ -2510,12 +2594,12 @@ function showLobby(role) {
   for (const id of ['menu', 'results', 'pause', 'hud', 'touch']) $(id).hidden = true;
   const host = role === 'host';
   $('lobby').hidden = false; $('lobby').dataset.role = role;
-  $('lbTitle').textContent = host ? 'Send this link to a friend' : "Join your friend's race";
-  $('lbLede').textContent = host ? `When they open it, you'll both line up on the ${TRACK.name} start grid. They don't need to install anything or sign in.` : 'Type a name if you like, then join. Your friend starts the race once you are both ready.';
+  $('lbTitle').textContent = host ? 'Send this link to your friends' : 'Join the race';
+  $('lbLede').textContent = host ? `Up to five friends can join: each opens the link and lines up on the ${TRACK.name} start grid. Computer rivals fill the other places, up to six cars. Nobody needs to install anything or sign in.` : 'Type a name if you like, then join. The host starts the race once everyone is ready.';
   $('lbLinkRow').hidden = !host; $('lbRivalsRow').hidden = !host; $('lbDamageRow').hidden = !host;
   $('lbName').value = myName; $('lbAssist').checked = assistOn; $('lbDamage').checked = damageOn;
   $('lbStart').hidden = false; $('lbStart').textContent = host ? 'Start the race' : 'Join the race';
-  showRivalsInfo();
+  renderPlayers(); showRivalsInfo();
 }
 
 // ---- host ----
@@ -2526,25 +2610,38 @@ async function hostRace() {
   setRivalsUI(difficulty); showLobby('host');
   $('lbLink').value = 'Setting up the link…'; $('lbCopy').disabled = true; $('lbStart').disabled = true;
   lbStatus('Setting up the link…');
+  my.pingTimer = setInterval(() => netTick(my), 1000);
   openHostRelay(my);
   if (!TRY_DIRECT) return;
   let Peer; try { Peer = await loadPeerLib(); } catch (e) { if (mp === my && !my.relay?.ready) lbStatus("Couldn't load the connection code. Check your internet connection, then try again.", true); return; }
   if (mp === my) openHostPeer(Peer, my);
 }
 function hostLinkReady(my) { $('lbLink').value = joinLink(my.code); $('lbCopy').disabled = false; refreshLobby(); }
+// one friend, as the host sees them
+function newGuest(my, conn, via, relayId = 0) {
+  const g = { conn, via, relayId, seat: -1, name: '', hello: false, inRace: false, lag: 0.05, rtt: 0, lastRecv: performance.now(), pack: null, packAt: 0, packNew: false };
+  my.guests.push(g); return g;
+}
+function guestSend(my, g, msg) { try { if (g.via === 'relay') my.relay?.sendTo(g.relayId, msg); else g.conn.send(msg); } catch (e) { /* closing */ } }
+// to every friend: once to each friend connected directly, and once to the relay for all the others
+function hostBroadcast(my, msg) {
+  for (const g of my.guests) if (g.via === 'direct' && g.hello) try { g.conn.send(msg); } catch (e) { /* closing */ }
+  if (my.guests.some((g) => g.via === 'relay' && g.hello)) my.relay?.sendAll(JSON.stringify(msg));
+}
 function openHostPeer(Peer, my) {
   const peer = new Peer(ID_PREFIX + my.code, { debug: 0 });
   my.peer = peer;
   peer.on('open', () => { if (mp !== my) return; my.recon = 0; hostLinkReady(my); });
   peer.on('connection', (conn) => {
     if (mp !== my) { conn.close(); return; }
+    let g = null;
     conn.on('open', () => {
       if (mp !== my) { conn.close(); return; }
-      if (my.open) { try { conn.send({ t: 'full' }); } catch (e) { /* closing */ } setTimeout(() => conn.close(), 500); return; }
-      linkUp(my, conn, 'direct');
+      if (my.guests.length >= MAX_PLAYERS - 1) { try { conn.send({ t: 'full' }); } catch (e) { /* closing */ } setTimeout(() => conn.close(), 500); return; }
+      g = newGuest(my, conn, 'direct');
     });
-    conn.on('data', (d) => { if (mp === my && my.conn === conn) onNet(d); });
-    conn.on('close', () => { if (mp === my && my.conn === conn) peerLost(); });
+    conn.on('data', (d) => { if (mp === my && g && d && typeof d === 'object') onGuestNet(my, g, d); });
+    conn.on('close', () => { if (mp === my && g) dropGuest(my, g); });
   });
   // the matchmaking server dropped us (sleep, network change): sign back in so the link keeps working
   peer.on('disconnected', () => { if (mp === my && !peer.destroyed && my.recon++ < 20) setTimeout(() => { if (mp === my && peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch (e) { /* try later */ } }, 2000); });
@@ -2553,36 +2650,83 @@ function openHostPeer(Peer, my) {
     if (err.type === 'unavailable-id' && my.tries++ < 3 && !my.relay?.ready) { // code already taken: pick another, on both routes
       peer.destroy(); my.code = newCode(); const old = my.relay; my.relay = null; old?.close(); openHostRelay(my); openHostPeer(Peer, my); return;
     }
-    if (err.type === 'peer-unavailable' || my.open || my.relay?.ready) return; // the relay can still carry the race
+    if (err.type === 'peer-unavailable' || my.guests.length || my.relay?.ready) return; // the relay can still carry the race
     lbStatus(netErrorText(err), true);
   });
 }
-// the host stays in the relay room the whole time, so a friend who can't connect directly can come in that way
+// the host stays in the relay room the whole time, so friends who can't connect directly can come in that way
 function openHostRelay(my) {
   const r = new RelayLink(my.code, 'host');
   my.relay = r;
+  const byId = (id) => my.guests.find((g) => g.via === 'relay' && g.relayId === id);
   r.on('room', () => { if (mp === my && my.relay === r) { my.relayFails = 0; hostLinkReady(my); } });
-  r.on('peer', () => { if (mp === my && my.relay === r && !r.peer && my.open && my.via === 'relay') peerLost(); });
-  r.on('data', (d) => {
+  r.on('join', (id) => {
     if (mp !== my || my.relay !== r) return;
-    if (!my.open && d.t === 'hello') { linkUp(my, r, 'relay'); onNet(d); }
-    else if (my.open && my.via === 'relay') onNet(d);
-    else if (my.open && d.t === 'hello') r.send({ t: 'full' }); // someone else, while the friend is already here directly
+    const old = byId(id); if (old) dropGuest(my, old, false);
+    if (my.guests.length >= MAX_PLAYERS - 1) { r.sendTo(id, { t: 'full' }); return; }
+    newGuest(my, null, 'relay', id);
   });
+  r.on('leave', (id) => { const g = mp === my && my.relay === r && byId(id); if (g) dropGuest(my, g); });
+  r.on('data', (d, id) => { const g = mp === my && my.relay === r && byId(id); if (g) onGuestNet(my, g, d); });
   r.on('close', () => {
     if (mp !== my || my.relay !== r) return;
-    if (my.open && my.via === 'relay') peerLost();
-    if (mp === my && my.relayFails++ < 8) setTimeout(() => { if (mp === my && my.relay === r) openHostRelay(my); }, 1500 * my.relayFails);
-    if (mp === my && !my.peer?.open && my.relayFails > 2 && !my.open) lbStatus("Couldn't reach the matchmaking or relay servers. Check your internet connection, then try again.", true);
+    for (const g of my.guests.filter((o) => o.via === 'relay')) dropGuest(my, g);
+    if (my.relayFails++ < 8) setTimeout(() => { if (mp === my && my.relay === r) openHostRelay(my); }, 1500 * my.relayFails);
+    if (!my.peer?.open && my.relayFails > 2 && !my.guests.length) lbStatus("Couldn't reach the matchmaking or relay servers. Check your internet connection, then try again.", true);
   });
 }
-function sendLobby(back = false) { send({ t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), dmg: damageOn, back }); }
+function freeSeat(my) { const used = new Set(my.guests.map((g) => g.seat)); for (let s = 1; s < MAX_PLAYERS; s++) if (!used.has(s)) return s; return -1; }
+// a message from one friend
+function onGuestNet(my, g, d) {
+  g.lastRecv = performance.now();
+  switch (d.t) {
+    case 's': if (g.inRace) takeStates(d, g); break;
+    case 'ping': guestSend(my, g, { t: 'pong', s: d.s }); break;
+    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { g.rtt = g.rtt ? g.rtt * 0.7 + rtt * 0.3 : rtt; g.lag = clamp(g.rtt / 2, 0, 0.35); } break; }
+    case 'hello': {
+      if (g.hello) break;
+      const no = (t) => { guestSend(my, g, { t }); setTimeout(() => dropGuest(my, g, false), 500); };
+      if (d.v !== PROTO) { no('version'); break; }
+      if (d.track !== TRACK.id) { no('track'); break; }
+      const seat = freeSeat(my); if (seat < 0) { no('full'); break; }
+      g.seat = seat; g.hello = true; g.name = cleanName(d.name); my.names[seat] = g.name;
+      guestSend(my, g, { t: 'hello', v: PROTO, name: myName, track: TRACK.id });
+      sendLobby(); refreshLobby(); break;
+    }
+    case 'name': if (g.hello) { g.name = cleanName(d.name); my.names[g.seat] = g.name; applyNames(); sendLobby(); if (state === 'lobby') refreshLobby(); } break;
+    case 'bye': dropGuest(my, g); break;
+  }
+}
+// a friend closed the page, lost their connection, or left
+function dropGuest(my, g, announce = true) {
+  if (!my.guests.includes(g)) return;
+  my.guests = my.guests.filter((o) => o !== g);
+  if (g.via === 'direct') try { g.conn.close(); } catch (e) { /* gone */ }
+  if (!g.hello) return;
+  const name = g.name || seatName(g.seat), c = ALL[SEAT_CAR[g.seat]];
+  delete my.names[g.seat];
+  if (g.inRace && c.active && my.inRace && (state === 'countdown' || state === 'race' || state === 'finished')) {
+    hostBroadcast(my, { t: 'gone', id: c.id }); dropCar(c);
+    if (announce) showMsg(`${name} left the race`, 2.5, 'warn');
+  }
+  sendLobby();
+  if (state === 'lobby') { refreshLobby(); if (announce) lbStatus(`${name} left. They can open the same link to come back.`); }
+}
+function sendLobby(back = false) {
+  const my = mp; if (!my || my.role !== 'host') return;
+  const players = [[0, myName], ...my.guests.filter((g) => g.hello).map((g) => [g.seat, g.name])];
+  const base = { t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), dmg: damageOn, players, back, live: my.inRace };
+  for (const g of my.guests) if (g.hello) guestSend(my, g, { ...base, you: g.seat });
+}
 function hostStart() {
-  const my = mp; if (!my || my.role !== 'host' || !my.open) return;
+  const my = mp; if (!my || my.role !== 'host') return;
+  const ready = my.guests.filter((g) => g.hello); if (!ready.length) return;
   my.raceNo++; my.inRace = true;
   const rivals = rivalPick >= 0; if (rivals) difficulty = rivalPick;
-  setRoster('host', rivals); raceDamage = damageOn;
-  send({ t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage });
+  const seats = [0, ...ready.map((g) => g.seat)].sort((a, b) => a - b);
+  for (const g of my.guests) { g.inRace = g.hello; g.pack = null; g.packNew = false; }
+  my.names[0] = myName; setRoster(seats, 0, rivals); raceDamage = damageOn;
+  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, seats, names: my.names, you: g.seat });
   beginRace();
 }
 function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(true); showLobby('host'); refreshLobby(); }
@@ -2591,7 +2735,7 @@ function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(
 function showGuestLobby() {
   showLobby('guest');
   $('lbStart').disabled = false; $('lbStart').textContent = 'Join the race';
-  lbStatus("Your friend's race is waiting for you.");
+  lbStatus('The race is waiting for you.');
 }
 async function joinRace(code) {
   if (!code) return;
@@ -2599,7 +2743,7 @@ async function joinRace(code) {
   if (mp) mpClose(true);
   const my = (mp = newSession('guest', code));
   $('lbStart').disabled = true; $('lbStart').textContent = 'Connecting…';
-  lbStatus('Connecting to your friend…');
+  lbStatus('Connecting to the race…');
   my.joinTimer = setTimeout(() => { if (mp === my && !my.open) failJoin(TXT_BLOCKED); }, 25000);
   openGuestRelay(my); // ready in the background, in case the direct route doesn't work
   if (!TRY_DIRECT) { guestUseRelay(my); return; }
@@ -2615,8 +2759,8 @@ async function joinRace(code) {
       linkUp(my, conn, 'direct');
       const r = my.relay; my.relay = null; r?.close(); // connected directly: the relay isn't needed
     });
-    conn.on('data', (d) => { if (mp === my && my.conn === conn) onNet(d); });
-    conn.on('close', () => { if (mp === my && my.conn === conn) peerLost(); });
+    conn.on('data', (d) => { if (mp === my && my.conn === conn) onHostNet(d); });
+    conn.on('close', () => { if (mp === my && my.conn === conn) hostLost(); });
   });
   peer.on('error', () => { if (mp === my && !my.open) guestUseRelay(my); }); // no direct route: go through the relay now
 }
@@ -2624,11 +2768,11 @@ function openGuestRelay(my) {
   const r = new RelayLink(my.code, 'guest');
   my.relay = r;
   r.on('room', () => guestRelayCheck(my));
-  r.on('peer', () => { if (mp !== my || my.relay !== r) return; if (!r.peer && my.open && my.via === 'relay') peerLost(); else guestRelayCheck(my); });
-  r.on('data', (d) => { if (mp === my && my.relay === r && my.via === 'relay') onNet(d); });
+  r.on('peer', () => { if (mp !== my || my.relay !== r) return; if (!r.peer && my.open && my.via === 'relay') hostLost(); else guestRelayCheck(my); });
+  r.on('data', (d) => { if (mp === my && my.relay === r && my.via === 'relay') onHostNet(d); });
   r.on('close', () => {
     if (mp !== my || my.relay !== r) return;
-    if (my.open && my.via === 'relay') peerLost();
+    if (my.open && my.via === 'relay') hostLost();
     else if (!my.open && my.wantRelay) failJoin(r.full ? TXT_FULL : TXT_BLOCKED);
   });
 }
@@ -2650,12 +2794,55 @@ function guestRelayCheck(my) {
 function failJoin(text) {
   if (!mp) return;
   pendingJoin = mp.code; mpClose(false);
-  lbStatus(text, true); $('lbStart').hidden = false; $('lbStart').disabled = false; $('lbStart').textContent = 'Try again';
+  lbStatus(text, true); renderPlayers();
+  $('lbRivalsInfo').hidden = true; $('lbStart').hidden = false; $('lbStart').disabled = false; $('lbStart').textContent = 'Try again';
+}
+// the friend's page can now talk to the host's, directly or through the relay
+function linkUp(my, conn, via) {
+  my.conn = conn; my.via = via; my.open = true; my.lastRecv = performance.now();
+  clearTimeout(my.joinTimer); clearTimeout(my.directTimer); clearTimeout(my.noHostTimer);
+  send({ t: 'hello', v: PROTO, name: myName, track: TRACK.id });
+  clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
+}
+function send(msg) { if (mp && mp.role === 'guest' && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } } // to the host
+// a message from the host
+function onHostNet(d) {
+  const my = mp; if (!d || typeof d !== 'object') return;
+  my.lastRecv = performance.now();
+  switch (d.t) {
+    case 's': takeStates(d, null); break;
+    case 'ping': send({ t: 'pong', s: d.s }); break;
+    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { my.rtt = my.rtt ? my.rtt * 0.7 + rtt * 0.3 : rtt; my.lag = clamp(my.rtt / 2, 0, 0.35); } break; }
+    case 'hello':
+      if (d.v !== PROTO) { failJoin(TXT_VERSION); break; }
+      if (d.track !== TRACK.id) { failJoin('The host is on a different track. Ask them for a new link.'); break; }
+      my.hello = true; my.names[0] = cleanName(d.name); refreshLobby(); break;
+    case 'lobby': {
+      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 2); my.dmg = d.dmg === true; my.live = d.live === true;
+      if (d.you >= 1 && d.you < MAX_PLAYERS) my.seat = d.you | 0;
+      my.players = (Array.isArray(d.players) ? d.players : []).filter((p) => Array.isArray(p) && p[0] >= 0 && p[0] < MAX_PLAYERS).map((p) => [p[0] | 0, cleanName(p[1])]);
+      for (const [s, n] of my.players) my.names[s] = n;
+      applyNames();
+      if (d.back && my.inRace) guestToLobby(`${hostName()} went back to the lobby. Waiting for them to start the next race.`);
+      else if (state === 'lobby') refreshLobby();
+      break;
+    }
+    case 'info': if (Array.isArray(d.pings)) { for (const p of d.pings) if (Array.isArray(p)) my.pings[p[0] | 0] = clamp(p[1] | 0, 0, 9999); if (state === 'lobby') renderPlayers(); } break;
+    case 'start': if (my.open) guestStart(d); break;
+    case 'gone': { const c = ALL[d.id]; if (c && c.active && c.human && c !== player) { showMsg(`${c.name} left the race`, 2.5, 'warn'); dropCar(c); } break; }
+    case 'full': failJoin(TXT_FULL); break;
+    case 'version': failJoin(TXT_VERSION); break;
+    case 'track': failJoin('The host is on a different track. Ask them for a new link.'); break;
+    case 'bye': hostLost(); break;
+  }
 }
 function guestStart(d) {
-  const my = mp; my.raceNo = d.n | 0; my.inRace = true;
+  const my = mp, seats = [...new Set((Array.isArray(d.seats) ? d.seats : []).map((s) => s | 0).filter((s) => s >= 0 && s < MAX_PLAYERS))].sort((a, b) => a - b), you = d.you | 0;
+  if (!seats.includes(0) || !seats.includes(you) || you === 0) return;
+  my.raceNo = d.n | 0; my.inRace = true; my.seat = you; my.live = false;
+  if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
   difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true;
-  setRoster('guest', !!d.rivals);
+  setRoster(seats, you, !!d.rivals);
   beginRace();
   cdT = Math.max(1, 3.6 - my.lag); // line up "Go!" with the host's, allowing for the time the message took
 }
@@ -2665,82 +2852,55 @@ function leaveFriend() {
   if (location.hash.startsWith('#join=')) history.replaceState(null, '', location.pathname + location.search);
   toMenu();
 }
+// the host closed the page, lost their connection, or left
+function hostLost() {
+  const my = mp; if (!my) return;
+  const who = hostName(), whoMid = hostName(true);
+  if (my.inRace && (state === 'countdown' || state === 'race' || state === 'finished')) {
+    // carry on alone. The host's computer was driving the rivals, so this one takes them over; the other people's cars leave
+    mpClose(false);
+    for (const c of cars.slice()) {
+      if (!c.remote) continue;
+      if (c.human) { dropCar(c); continue; }
+      c.remote = false; c.prevIdx = c.idx; c.startDelay = 0; c.stuckT = c.offT = 0; c.skill = c.skillNow = c.spec.skill * DIFF[difficulty]; c.lane = clamp(c.lat, -(HW - 1.6), HW - 1.6);
+    }
+    showMsg(`${who} left the race`, 2.5, 'warn');
+    return;
+  }
+  pendingJoin = my.code; mpClose(false);
+  if (state !== 'lobby') showLobby('guest');
+  renderPlayers(); $('lbRivalsInfo').hidden = true;
+  lbStatus(`Lost the connection to ${whoMid}.`, true);
+  $('lbStart').hidden = false; $('lbStart').disabled = false; $('lbStart').textContent = 'Try again';
+}
 
 // ---- both ----
-// the two players can now talk, directly or through the relay
-function linkUp(my, conn, via) {
-  my.conn = conn; my.via = via; my.open = true; my.lastRecv = performance.now();
-  clearTimeout(my.joinTimer); clearTimeout(my.directTimer); clearTimeout(my.noHostTimer);
-  send({ t: 'hello', v: PROTO, name: myName, track: TRACK.id });
-  if (my.role === 'host') sendLobby();
-  clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
-}
-function send(msg) { if (mp && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } }
+// once a second: measure everyone's ping, and notice anyone who has gone quiet
 function netTick(my) {
-  if (mp !== my || !my.open) return;
-  send({ t: 'ping', s: performance.now() });
-  if (performance.now() - my.lastRecv > 20000) peerLost();
+  if (mp !== my) return;
+  const now = performance.now();
+  if (my.role === 'host') {
+    for (const g of my.guests.slice()) { if (now - g.lastRecv > 20000) { dropGuest(my, g); continue; } if (g.hello) guestSend(my, g, { t: 'ping', s: now }); }
+    const pings = my.guests.filter((g) => g.hello).map((g) => [g.seat, Math.round(g.rtt * 1000)]);
+    if (pings.length) hostBroadcast(my, { t: 'info', pings });
+    if (state === 'lobby') renderPlayers();
+  } else if (my.open) {
+    send({ t: 'ping', s: now });
+    if (now - my.lastRecv > 20000) hostLost();
+  }
 }
 function mpClose(sayBye) {
   const my = mp; if (!my) return;
   mp = null; clearInterval(my.pingTimer); for (const t of [my.joinTimer, my.directTimer, my.noHostTimer]) clearTimeout(t);
-  if (sayBye && my.open) try { my.conn.send({ t: 'bye' }); } catch (e) { /* closing */ }
+  if (sayBye) { if (my.role === 'host') hostBroadcast(my, { t: 'bye' }); else if (my.open) try { my.conn.send({ t: 'bye' }); } catch (e) { /* closing */ } }
   setTimeout(() => {
-    for (const c of [my.conn, my.dconn, my.relay]) try { c?.close(); } catch (e) { /* gone */ }
+    for (const c of [my.conn, my.dconn, my.relay, ...my.guests.map((g) => (g.via === 'direct' ? g.conn : null))]) try { c?.close(); } catch (e) { /* gone */ }
     try { my.peer?.destroy(); } catch (e) { /* gone */ }
   }, sayBye ? 250 : 0);
 }
-// the other player closed the page, lost their connection, or left
-function peerLost() {
-  const my = mp; if (!my) return;
-  const who = friendLabel(), whoMid = friendLabel(true), wasOpen = my.open;
-  if (my.inRace && (state === 'countdown' || state === 'race' || state === 'finished')) {
-    // carry on alone. The friend's computer was driving the rivals, so this one takes them over.
-    mpClose(false);
-    if (my.role === 'host') dropCar(friend);
-    else { const h = friend; for (const c of cars) if (c.remote && c !== h) { c.remote = false; c.prevIdx = c.idx; c.startDelay = 0; c.stuckT = c.offT = 0; c.skill = c.skillNow = c.spec.skill * DIFF[difficulty]; c.lane = clamp(c.lat, -(HW - 1.6), HW - 1.6); } dropCar(h); }
-    showMsg(`${who} left the race`, 2.5, 'warn');
-    return;
-  }
-  if (my.role === 'host') {
-    // keep the link working so the same friend, or someone else, can join again
-    clearInterval(my.pingTimer); if (my.conn !== my.relay) try { my.conn?.close(); } catch (e) { /* gone */ } // the relay line stays open
-    Object.assign(my, { open: false, conn: null, via: null, hello: false, friendName: '', inRace: false });
-    if (state !== 'lobby') showLobby('host');
-    refreshLobby();
-    if (wasOpen) lbStatus(`${who} left. They can open the same link to come back, or you can send it to someone else.`);
-  } else {
-    pendingJoin = my.code; mpClose(false);
-    if (state !== 'lobby') showLobby('guest');
-    lbStatus(`Lost the connection to ${whoMid}.`, true);
-    $('lbStart').hidden = false; $('lbStart').disabled = false; $('lbStart').textContent = 'Try again';
-  }
-}
-function onNet(d) {
-  const my = mp; if (!d || typeof d !== 'object') return;
-  my.lastRecv = performance.now();
-  switch (d.t) {
-    case 's': applyStates(d); break;
-    case 'ping': send({ t: 'pong', s: d.s }); break;
-    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) my.lag = clamp(my.lag * 0.7 + rtt * 0.15, 0, 0.35); break; }
-    case 'hello':
-      if (d.v !== PROTO) { send({ t: 'version' }); lbStatus("Your friend's page is a different version of the game. Both of you, please reload the page.", true); break; }
-      if (d.track !== TRACK.id) { if (my.role === 'guest') failJoin("Your friend is on a different track. Ask them for a new link."); else lbStatus("Your friend opened an old link for a different track. Send them the link above.", true); break; }
-      my.hello = true; my.friendName = cleanName(d.name); applyNames(); refreshLobby(); break;
-    case 'name': my.friendName = cleanName(d.name); applyNames(); if (state === 'lobby') refreshLobby(); break;
-    case 'lobby':
-      if (my.role !== 'guest') break;
-      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 2); my.dmg = d.dmg === true;
-      if (d.back && my.inRace) guestToLobby(`${friendLabel()} went back to the lobby. Waiting for them to start the next race.`);
-      else showRivalsInfo();
-      break;
-    case 'start': if (my.role === 'guest' && my.open) guestStart(d); break;
-    case 'full': if (my.role === 'guest') failJoin('That race already has two players.'); break;
-    case 'version': if (my.role === 'guest') failJoin("Your friend's page is a different version of the game. Both of you, please reload the page."); break;
-    case 'bye': peerLost(); break;
-  }
-}
-// car updates: 30 a second, each car packed into a short list of numbers
+// car updates: 30 a second, each car packed into a short list of numbers. A friend sends their own car to the host;
+// the host sends everyone its own car, the rivals, and the latest update from each friend
+// (with how old it is, so each page can move every car to where it should be by now)
 const PACK_LEN = 27, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 function packCar(c) {
   return [c.id, r2(c.x), r2(c.y), r2(c.z), r3(c.yaw), r2(c.vx), r2(c.vy), r2(c.vz), r3(c.w), r3(c.steer),
@@ -2748,28 +2908,34 @@ function packCar(c) {
     (c.grounded ? 1 : 0) | (c.reverse ? 2 : 0) | (c.finished ? 4 : 0), c.lap, c.cp, c.idx, r2(c.finishTime), isFinite(c.bestLap) ? r2(c.bestLap) : -1, r2(c.alat), r2(c.ax), r2(c.dmg)];
 }
 function netSend(dt) {
-  const my = mp; if (!my || !my.open || !my.inRace || (state !== 'countdown' && state !== 'race' && state !== 'finished')) return;
+  const my = mp; if (!my || !my.inRace || (state !== 'countdown' && state !== 'race' && state !== 'finished')) return;
   my.sendAcc += dt; if (my.sendAcc < 1 / 30) return;
   my.sendAcc = Math.min(my.sendAcc - 1 / 30, 0.1);
-  const k = []; for (const c of cars) if (!c.remote) k.push(packCar(c));
-  const msg = { t: 's', n: my.raceNo, k };
-  if (my.role === 'host' && state !== 'countdown') msg.rt = r3(raceT);
-  send(msg);
+  if (my.role === 'guest') { if (my.open) send({ t: 's', n: my.raceNo, k: [packCar(player)] }); return; }
+  const k = [], lg = {}, now = performance.now();
+  for (const c of cars) if (!c.remote) k.push(packCar(c));
+  for (const g of my.guests) if (g.inRace && g.pack && g.packNew) { k.push(g.pack); g.packNew = false; lg[g.pack[0]] = r3((now - g.packAt) / 1000 + g.lag); }
+  const msg = { t: 's', n: my.raceNo, k, lg };
+  if (state !== 'countdown') msg.rt = r3(raceT);
+  hostBroadcast(my, msg);
 }
-function applyStates(d) {
+// car updates arriving: from one friend (g) at the host, or from the host at a friend's page
+function takeStates(d, g) {
   const my = mp;
   if ((d.n | 0) !== my.raceNo || !my.inRace || !Array.isArray(d.k)) return; // left over from an earlier race
-  if (my.role === 'guest' && typeof d.rt === 'number' && isFinite(d.rt) && (state === 'race' || state === 'finished')) {
-    const off = d.rt + my.lag - raceT; raceT += Math.abs(off) > 1.5 ? off : off * 0.05; // keep both race clocks together
+  if (!g && typeof d.rt === 'number' && isFinite(d.rt) && (state === 'race' || state === 'finished')) {
+    const off = d.rt + my.lag - raceT; raceT += Math.abs(off) > 1.5 ? off : off * 0.05; // keep everyone's race clocks together
   }
+  const lg = !g && d.lg && typeof d.lg === 'object' ? d.lg : null;
   for (const a of d.k) {
     if (!Array.isArray(a) || a.length !== PACK_LEN || !a.every((v) => typeof v === 'number' && isFinite(v))) continue;
     const c = ALL[a[0]];
-    if (!c || !c.active || !c.remote || (my.role === 'host' && c !== friend)) continue; // the friend may only move their own car
+    if (!c || !c.active || !c.remote || (g && c !== ALL[SEAT_CAR[g.seat]])) continue; // a friend may only move their own car
     const n = c.net;
     n.x = clamp(a[1], -HALF, HALF); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -HALF, HALF); n.yaw = a[4];
     n.vx = clamp(a[5], -90, 90); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -90, 90); n.w = clamp(a[8], -12, 12);
     n.grounded = (a[18] & 1) !== 0; n.idx = W(a[21] | 0); n.at = simT;
+    n.lag = g ? g.lag : my.lag + clamp(Number(lg?.[a[0]]) || 0, 0, 1); // how old the update is by the time it arrives
     if (!n.has) { n.has = true; c.x = n.x; c.y = n.y; c.z = n.z; c.yaw = n.yaw; }
     c.steer = clamp(a[9], -0.7, 0.7); c.in.thr = clamp(a[10], 0, 1); c.in.brk = clamp(a[11], 0, 1); c.in.hb = a[12] === 1;
     c.rpm = clamp(a[13], 0, 9000); c.gear = clamp(a[14] | 0, 1, 5); c.slipF = clamp(a[15], -2, 2); c.slipR = clamp(a[16], -2, 2); c.drive = clamp(a[17], -9000, 9000);
@@ -2777,6 +2943,7 @@ function applyStates(d) {
     c.lap = clamp(a[19] | 0, 0, LAPS); c.cp = clamp(a[20] | 0, 0, 3);
     if ((a[18] & 4) && !c.finished) { c.finished = true; c.finishTime = Math.max(0, a[22]); }
     c.bestLap = a[23] > 0 ? a[23] : Infinity; c.alat = clamp(a[24], -40, 40); c.ax = clamp(a[25], -40, 40); c.dmg = clamp(a[26], 0, 1);
+    if (g) { g.pack = a; g.packAt = performance.now(); g.packNew = true; }
   }
 }
 
@@ -2784,7 +2951,10 @@ function applyStates(d) {
 $('lbStart').addEventListener('click', () => { if ($('lobby').dataset.role === 'host') hostStart(); else joinRace(pendingJoin); });
 $('lbBack').addEventListener('click', leaveFriend);
 for (let k = 0; k < 4; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); });
-$('lbName').addEventListener('input', () => { myName = cleanName($('lbName').value); store.set('windvale.name', myName); send({ t: 'name', name: myName }); });
+$('lbName').addEventListener('input', () => {
+  myName = cleanName($('lbName').value); store.set('windvale.name', myName);
+  if (mp?.role === 'host') { mp.names[0] = myName; sendLobby(); renderPlayers(); } else send({ t: 'name', name: myName });
+});
 $('lbAssist').addEventListener('change', () => { assistOn = $('lbAssist').checked; $('assist').checked = assistOn; store.set('windvale.settings', { ...store.get('windvale.settings', {}), assist: assistOn }); });
 $('lbDamage').addEventListener('change', () => { damageOn = $('lbDamage').checked; $('damage').checked = damageOn; store.set('windvale.settings', { ...store.get('windvale.settings', {}), damage: damageOn }); sendLobby(); });
 $('damage').addEventListener('change', () => { damageOn = $('damage').checked; store.set('windvale.settings', { ...store.get('windvale.settings', {}), damage: damageOn }); });
@@ -2798,7 +2968,7 @@ $('lbCopy').addEventListener('click', async () => {
   catch (e) { const i = $('lbLink'); i.focus(); i.select(); }
 });
 addEventListener('hashchange', () => { const m = /^#join=([a-z0-9]{4,12})$/.exec(location.hash); if (m && !mp && (state === 'menu' || state === 'lobby')) { pendingJoin = m[1]; showGuestLobby(); } });
-addEventListener('pagehide', () => { if (mp && mp.open) try { mp.conn.send({ t: 'bye' }); } catch (e) { /* closing */ } });
+addEventListener('pagehide', () => { if (!mp) return; if (mp.role === 'host') hostBroadcast(mp, { t: 'bye' }); else if (mp.open) try { mp.conn.send({ t: 'bye' }); } catch (e) { /* closing */ } });
 
 /* ============================== HUD ============================== */
 const map = $('minimap'), mctx = map.getContext('2d'), mapBg = document.createElement('canvas');
@@ -2825,7 +2995,32 @@ function drawMap() {
   mctx.beginPath(); mctx.moveTo(x + s * 9, y + c * 9); mctx.lineTo(x - s * 6 + c * 6, y - c * 6 - s * 6); mctx.lineTo(x - s * 6 - c * 6, y - c * 6 + s * 6); mctx.closePath();
   mctx.fillStyle = player.spec.css; mctx.fill(); mctx.lineWidth = 2; mctx.strokeStyle = '#fff6df'; mctx.stroke();
 }
-const hudCache = {}, _tagV = new THREE.Vector3();
+const hudCache = {}, _tagV = new THREE.Vector3(), tagEls = [];
+function tagEl(k) { while (tagEls.length <= k) { const el = document.createElement('div'); el.className = 'tag'; el.hidden = true; $('tags').appendChild(el); tagEls.push(el); } return tagEls[k]; }
+// the race order, top left: place, car colour, name, the gap to the car in front, and each person's ping
+let boardT = 0;
+const boardRows = [];
+function drawBoard() {
+  const ol = $('board'), order = ranked(), started = state === 'race' || state === 'finished';
+  ol.classList.toggle('solo', !mp);
+  while (boardRows.length < order.length) {
+    const li = document.createElement('li'), parts = ['n', 'd', 'who', 'gap', 'png'].map((k) => { const s = document.createElement('span'); s.className = k; li.append(s); return s; });
+    ol.append(li); boardRows.push({ li, parts, key: '' });
+  }
+  boardRows.forEach((r, k) => { r.li.hidden = k >= order.length; });
+  order.forEach((c, k) => {
+    const r = boardRows[k], a = order[k - 1];
+    let gap = '';
+    if (!started) gap = '';
+    else if (k === 0) gap = c.finished ? 'Winner' : 'Leader';
+    else if (!c.finished && a.prog - c.prog >= N) { const l = Math.floor((a.prog - c.prog) / N); gap = `+${l} lap${l > 1 ? 's' : ''}`; }
+    else { const t = gapBehind(a, c); gap = t == null ? '' : `+${t < 10 ? t.toFixed(2) : t.toFixed(1)}`; }
+    const png = c.human ? (mp ? pingText(c.seat) : '') : 'AI';
+    const key = `${c.id}|${c.name}|${gap}|${png}`; if (key === r.key) return; r.key = key;
+    r.li.className = c.isPlayer ? 'me' : '';
+    r.parts[0].textContent = String(k + 1); r.parts[1].style.background = c.spec.css; r.parts[2].textContent = c.name; r.parts[3].textContent = gap; r.parts[4].textContent = png;
+  });
+}
 function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
 function updateHUD(dt) {
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('show'); }
@@ -2843,15 +3038,22 @@ function updateHUD(dt) {
   const frac = clamp((player.rpm - 600) / (REDLINE - 600), 0, 1), arc = $('rpmArc');
   arc.style.strokeDasharray = `${(frac * 235.6).toFixed(1)} 400`; arc.classList.toggle('hot', player.rpm > 6500);
   drawMap();
-  // the friend's name floats over their car
-  const tag = $('tag');
-  if (friend && friend.active) {
-    camera.updateMatrixWorld(); _tagV.set(friend.x, friend.y + 2.5, friend.z).project(camera);
-    const d = Math.hypot(friend.x - camera.position.x, friend.z - camera.position.z);
+  // each other person's name floats over their car, outlined in their car's colour
+  let ti = 0; camera.updateMatrixWorld();
+  for (const c of cars) {
+    if (!c.human || c.isPlayer) continue;
+    const el = tagEl(ti++); _tagV.set(c.x, c.y + 2.5, c.z).project(camera);
+    const d = Math.hypot(c.x - camera.position.x, c.z - camera.position.z);
     const vis = _tagV.z > -1 && _tagV.z < 1 && Math.abs(_tagV.x) < 1.05 && Math.abs(_tagV.y) < 1.05 && d < 190;
-    if (tag.hidden === vis) tag.hidden = !vis;
-    if (vis) { setText('tag', friend.name); tag.style.transform = `translate(${(((_tagV.x + 1) / 2) * innerWidth).toFixed(1)}px,${(((1 - _tagV.y) / 2) * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; }
-  } else if (!tag.hidden) tag.hidden = true;
+    if (el.hidden === vis) el.hidden = !vis;
+    if (vis) {
+      if (el.textContent !== c.name) el.textContent = c.name;
+      if (el.dataset.car !== String(c.id)) { el.dataset.car = String(c.id); el.style.borderColor = c.spec.css; }
+      el.style.transform = `translate(${(((_tagV.x + 1) / 2) * innerWidth).toFixed(1)}px,${(((1 - _tagV.y) / 2) * innerHeight).toFixed(1)}px) translate(-50%,-100%)`;
+    }
+  }
+  for (; ti < tagEls.length; ti++) if (!tagEls[ti].hidden) tagEls[ti].hidden = true;
+  boardT -= dt; if (boardT <= 0) { boardT = 0.2; drawBoard(); }
   const stuck = state === 'race' && !player.auto && (player.stuckT > 3 || player.offT > 2.5);
   const hint = $('hint'); hint.classList.toggle('loud', stuck);
   setText('hint', stuck ? 'Press R to get back on the track' : coarse ? '' : `R back to track · C camera · M sound · P ${mp?.inRace ? 'menu' : 'pause'}`);
@@ -3031,7 +3233,7 @@ function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect =
 addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
-window.__wv = { ALL, get cars() { return cars; }, get player() { return player; }, get friend() { return friend; }, get mp() { return mp; }, get raceT() { return raceT; },
+window.__wv = { ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
   keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
@@ -3040,7 +3242,7 @@ function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
   if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked } })); } catch (e) { /* optional */ }
-  $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · four cars`;
+  $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
   updateMenuBest(); resetRace(); state = 'menu';
