@@ -664,6 +664,32 @@ function trackQuery(x, z, hint) {
   Q.idx = best; Q.dist = Math.sqrt(bestD); Q.lat = (x - TX[best]) * NX[best] + (z - TZ[best]) * NZ[best];
   return Q;
 }
+// the checkpoints: invisible gates across the road every 40 m. Each reaches generously beyond both road edges, up to 25 m,
+// but never so far that it comes nearer another part of the track (the other side of a hairpin, say). A car must drive
+// through each in turn: running wide or clipping the inside of a corner is fine, but one that gets 24 m past a gate
+// without going through it has cut the track, and is put back just behind the last gate it did go through
+const GATE_EVERY = 20, GATES = [];
+for (let gi = 0; gi < N; gi += GATE_EVERY) {
+  const reach = (s) => {
+    let w = HW;
+    for (let l = HW + 1; l <= HW + 25; l++) {
+      const t = TIDX[gridK(TX[gi] + NX[gi] * l * s, TZ[gi] + NZ[gi] * l * s)]; if (t < 0) break;
+      const d = Math.abs(t - gi); if (Math.min(d, N - d) > 25) break; // this far out, another part of the track is nearer
+      w = l;
+    }
+    return w;
+  };
+  const wl = reach(1), wr = reach(-1);
+  GATES.push({ i: gi, ax: TX[gi] + NX[gi] * wl, az: TZ[gi] + NZ[gi] * wl, bx: TX[gi] - NX[gi] * wr, bz: TZ[gi] - NZ[gi] * wr });
+}
+const firstGateAhead = (idx) => (Math.floor(idx / GATE_EVERY) + 1) % GATES.length; // a car placed right on a gate counts as through it
+// does the move from (x0, z0) to (x1, z1) pass through gate G?
+function throughGate(x0, z0, x1, z1, G) {
+  const side = (x, z) => (G.bx - G.ax) * (z - G.az) - (G.bz - G.az) * (x - G.ax);
+  if (side(x0, z0) > 0 === side(x1, z1) > 0) return false;
+  const across = (x, z) => (x1 - x0) * (z - z0) - (z1 - z0) * (x - x0);
+  return across(G.ax, G.az) > 0 !== across(G.bx, G.bz) > 0;
+}
 
 /* ============================== renderer ============================== */
 let renderer;
@@ -1899,7 +1925,7 @@ const ALL = SPECS.map((s, id) => {
     up: new THREE.Vector3(0, 1, 0), idx: 0, prevIdx: 0, lat: 0, tdist: 0, onRoad: true, kerb: false, inWater: false, slipF: 0, slipR: 0,
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
     dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
-    skid: [null, null, null, null], hitCool: 0, draft: 0,
+    skid: [null, null, null, null], hitCool: 0, draft: 0, gate: 0, gpx: 0, gpz: 0,
     dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
     seat: -1, prog: 0, markK: -1, marks: new Float32Array(Math.ceil(((LAPS + 1) * N) / MARK) + 8) }; // for the time gaps between cars
 });
@@ -2315,6 +2341,19 @@ function placeCar(c, idx, lane) {
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
   c.vx = c.vz = c.w = c.vy = 0; c.y = heightAt(c.x, c.z); c.gPrev = c.y; c.grounded = true; c.steer = c.steerIn = 0;
   c.idx = i; c.prevIdx = i; c.up.set(0, 1, 0); c.roll = c.pitch = c.rollV = c.pitchV = 0; c.skid.fill(null); c.reverse = false; c.gear = 1;
+  c.gate = firstGateAhead(i); c.gpx = c.x; c.gpz = c.z; // the next checkpoint gate to drive through
+}
+// a car through its next gate moves on to the one after; a car well past it without going through has cut the track
+function checkGates(c) {
+  let G = GATES[c.gate];
+  for (let k = 0; k < 3 && throughGate(c.gpx, c.gpz, c.x, c.z, G); k++) { c.gate = (c.gate + 1) % GATES.length; G = GATES[c.gate]; }
+  c.gpx = c.x; c.gpz = c.z;
+  const past = (c.idx - G.i + N) % N;
+  if (past > 12 && past < N / 2) {
+    STATS.cuts++;
+    respawnCar(c, GATES[(c.gate - 1 + GATES.length) % GATES.length].i - 4);
+    if (c.isPlayer) showMsg('Track cut: back to the last checkpoint', 1.8, 'warn');
+  }
 }
 function respawnCar(c, idx) {
   let lane = c.isPlayer ? 0 : RL[W(idx)];
@@ -2359,6 +2398,7 @@ function updateRace(dt) {
       if (c.finished && !finishOrder.includes(c)) finishOrder.push(c);
       continue;
     }
+    if (racing) checkGates(c);
     const i = c.idx, q = i / N;
     if (racing) {
       if (c.cp < 3) { const t = (c.cp + 1) * 0.25; if (q >= t && q < t + 0.15) c.cp++; }
@@ -2411,7 +2451,7 @@ function hurt(c, dv) {
   c.dmgPeak = f; c.dmgCool = 0.3; c.dmg = Math.min(1, c.dmg + extra);
   if (!c.dmgPull) c.dmgPull = Math.random() < 0.5 ? -1 : 1;
 }
-const STATS = { car: 0, solid: 0 }; // a tally of hard knocks between cars, and against walls and other solid things (for testing)
+const STATS = { car: 0, solid: 0, cuts: 0 }; // a tally of hard knocks between cars, and against walls and other solid things (for testing)
 function onImpact(dv, x, y, z, A, B) {
   if (!Number.isFinite(dv)) return;
   if (dv > 2.5) STATS[B ? 'car' : 'solid']++;
@@ -3403,7 +3443,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, limits, laneLimit, CORNERS, NEXT_C, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, limits, laneLimit, CORNERS, NEXT_C, GATES, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
