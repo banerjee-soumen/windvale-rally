@@ -196,10 +196,11 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         </div>
       </div>
       <div class="optrow"><span class="optlbl">Rivals</span>
-        <div class="seg" role="radiogroup" aria-label="How fast the rivals drive">
+        <div class="seg pills" role="radiogroup" aria-label="How fast the rivals drive">
           <button type="button" role="radio" id="d0" aria-checked="false">Easy</button>
           <button type="button" role="radio" id="d1" aria-checked="true">Normal</button>
           <button type="button" role="radio" id="d2" aria-checked="false">Hard</button>
+          <button type="button" role="radio" id="d3" aria-checked="false">Elite</button>
         </div>
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
@@ -238,11 +239,12 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <div class="opts">
       <div class="optrow"><label class="optlbl" for="lbName">Your name</label><input id="lbName" class="field" maxlength="14" autocomplete="nickname" placeholder="Shown to the others"></div>
       <div class="optrow" id="lbRivalsRow"><span class="optlbl">Computer rivals</span>
-        <div class="seg" role="radiogroup" aria-label="Computer rivals">
+        <div class="seg pills" role="radiogroup" aria-label="Computer rivals">
           <button type="button" role="radio" id="rv0" aria-checked="false">None</button>
           <button type="button" role="radio" id="rv1" aria-checked="false">Easy</button>
           <button type="button" role="radio" id="rv2" aria-checked="true">Normal</button>
           <button type="button" role="radio" id="rv3" aria-checked="false">Hard</button>
+          <button type="button" role="radio" id="rv4" aria-checked="false">Elite</button>
         </div>
       </div>
       <p class="info" id="lbRivalsInfo" hidden></p>
@@ -473,7 +475,8 @@ const limCache = new Map();
 function limits(path, skill) { // path: -1 the racing line, 0 to 4 a lane
   const q = Math.round(clamp(skill, 0.3, 1.5) * 100), key = path * 1000 + q;
   let v = limCache.get(key); if (v) return v;
-  const { v: vc, seg } = path < 0 ? LINE_C : LANE_C[path], s = q / 100, dec = SURF.decel * 0.85; // braking a little short of the car's best, as turning in while braking needs grip too
+  // braking short of the car's best (turning in while braking needs grip too): the better the driver, the harder it brakes
+  const { v: vc, seg } = path < 0 ? LINE_C : LANE_C[path], s = q / 100, dec = SURF.decel * clamp(0.62 + 0.28 * s, 0.8, 0.92);
   v = new Float32Array(N);
   for (let i = 0; i < N; i++) v[i] = Math.min(SURF.vmax, vc[i] * s);
   for (let pass = 0; pass < 3; pass++) for (let i = N - 1; i >= 0; i--) { const nx = v[W(i + 1)]; v[i] = Math.min(v[i], Math.sqrt(nx * nx + 2 * dec * seg[i])); }
@@ -2222,7 +2225,7 @@ function playerTarget(c, dt) {
   return c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45);
 }
 // racecraft: how keen each difficulty is to try a pass at a corner, to defend one, and how much later it brakes when attacking
-const ATTACK_CHANCE = [0.45, 0.7, 0.9], DEFEND_CHANCE = [0.35, 0.6, 0.8], ATTACK_BONUS = [0.02, 0.035, 0.05];
+const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.35, 0.6, 0.8, 0.9], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
 // a rival's plan for the next corner: c.tac is 0 (just race), 1 (attack: pass on side c.tacSide), 2 (defend: cover the inside)
 // or 3 (pass on a straight). It holds that plan until the corner's middle is behind it
 function racecraft(c, vf, speed, sk, sy, cy, dt) {
@@ -2254,7 +2257,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     if (!crowded || toStart < brakeDist + 60 || raceT > 15) c.gridHold = false;
   }
   if (c.gridHold) { /* no tactics until the field has funnelled into line */ }
-  else if (!c.tac && C && ahead && c.atkTry !== cid && c.atkCool <= 0 && gapA < Math.max(14, speed * 1.0) && vf >= closing(ahead) - 0.5 && toStart > 20 && toStart < 170) {
+  else if (!c.tac && C && ahead && c.atkTry !== cid && c.atkCool <= 0 && gapA < Math.max(14, speed * 1.0) && (vf >= closing(ahead) + 0.3 || gapA < 8) && toStart > 20 && toStart < 170) { // only when actually catching up, or right on its tail
     // close behind someone with a corner coming: go for it, maybe (one try per corner)
     c.atkTry = cid;
     if (rng() < ATTACK_CHANCE[difficulty]) {
@@ -2291,6 +2294,9 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   c.wantLat = wantLat; c.wantWhy = why; // (kept for testing)
   return { wantLat, onLine: !c.tac && !slowInWay && !squeezed && wantLat === RL[c.idx], block, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 };
 }
+// how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
+// how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -2310,21 +2316,25 @@ function aiTarget(c, dt) {
   // like a real driver, steer into a slide: point the front wheels where the car is really going
   const vl = c.vx * cy - c.vz * sy;
   if (vf > 3) d = clamp(d + clamp(Math.atan2(vl + c.w * P.a, vf), -0.5, 0.5) * 0.9 - (c.w - (vf * 2 * lx) / Math.max(lz * lz + lx * lx, 1)) * 0.03, -0.6, 0.6);
+  // and steer to the tyres' limit, not past it: the front tyres grip best when they point about 7° off the way they are
+  // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed)
+  if (vf > 3) { const dirF = Math.atan2(vl + c.w * P.a, vf); d = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); }
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
   const sk = sk0 * (c.tac === 1 ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(-1, sk), off = Math.abs(c.lat - RL[c.idx]) > 0.6, latNow = clamp(c.lat, -RL_LIM, RL_LIM);
   let vt = 1e9;
   const latAim = clamp(c.hold, -RL_LIM, RL_LIM); // off the line, the lane it is in and the lane it is heading for both count
-  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * 0.5) / DS)); k <= n; k += 2) { const i = W(c.idx + k); vt = Math.min(vt, off ? Math.min(LIM[i], laneLimit(i, latNow, sk), laneLimit(i, latAim, sk)) : LIM[i]); }
+  const skLane = Math.min(sk, 1.02); // off the racing line, near the road's edge, nobody pushes past the grip limit
+  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) { const i = W(c.idx + k); vt = Math.min(vt, off ? Math.min(LIM[i], laneLimit(i, latNow, skLane), laneLimit(i, latAim, skLane)) : LIM[i]); }
   if (blockSpeed < 1e8) vt = Math.min(vt, blockSpeed - 0.5);
   if (plan.squeezed) vt *= 0.95; // no room alongside: lift and drop back
   if (!c.onRoad) vt = Math.min(vt, 24);
   const err = vt - vf;
-  c.in.thr = clamp(err * 0.35, 0, 1); c.in.brk = clamp(-err * 0.3, 0, 1); c.in.hb = false;
+  c.in.thr = clamp(err * 0.35, 0, 1); c.in.brk = clamp(-err * AIT.brk, 0, 1); c.in.hb = false;
   // feed the throttle in as the steering unwinds: the more of the grip is used for cornering, the less is left to accelerate
   const muNow = c.kerb ? SURF.muKerb : c.cob ? SURF.muCob : c.onRoad ? SURF.mu : SURF.muOff;
-  c.in.thr *= clamp(1.5 - (1.4 * Math.abs(c.alat)) / (muNow * G), 0.25, 1);
-  if (Math.abs(c.slipR) > 0.11) c.in.thr *= 0.5;
+  c.in.thr *= clamp(AIT.thrOff[difficulty] - (AIT.thrK[difficulty] * Math.abs(c.alat)) / (muNow * G), 0.25, 1);
+  if (Math.abs(c.slipR) > AIT.slip) c.in.thr *= 0.5;
   if (Math.abs(c.slipR) > 0.18) { c.in.thr *= 0.5; c.in.brk *= 0.5; } // the rear is sliding: ease off both pedals
   if (vf < -1) { c.in.thr = 1; c.in.brk = 0; }
   return d;
@@ -2335,7 +2345,9 @@ let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder 
 let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
-const DIFF = [0.7, 0.78, 0.84]; // how close to the grip limit the rivals corner, on Easy, Normal and Hard
+// how hard the rivals corner, on Easy, Normal, Hard and Elite, as a share of the grip-limit speed (which allows for 95% of
+// the tyres' grip; above about 1.03 they are pushing as hard as the tyres allow, and from about 1.25 they start to make mistakes)
+const DIFF = [0.7, 0.78, 0.95, 1.12];
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
@@ -2412,7 +2424,8 @@ function updateRace(dt) {
     if (sp < 1.5 && c.startDelay <= 0) c.stuckT += dt; else c.stuckT = 0;
     if (c.tdist > HW + 18 || c.inWater) c.offT += dt; else c.offT = 0;
     if ((!c.isPlayer || c.auto) && (c.stuckT > 2.5 || c.offT > 3.5)) respawnCar(c, c.idx - 3);
-    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, -1, 1) * 0.04); }
+    // a rival far behind the leading person pushes up to 4% harder; on Easy and Normal one far ahead eases off as much
+    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, -1, difficulty >= 2 ? 0 : 1) * 0.04); }
   }
   if (racing) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
@@ -2596,8 +2609,8 @@ document.querySelectorAll('#touch button').forEach((btn) => {
 /* ============================== screens ============================== */
 let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
-function setDifficulty(d) { difficulty = d; for (let k = 0; k < 3; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
-[0, 1, 2].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
+function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
+[0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
 function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn }); }
 function beginRace() {
   SFX.init();
@@ -2610,7 +2623,7 @@ function beginRace() {
 function startRace() { if (mp) return; saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace();
@@ -2678,7 +2691,7 @@ $('quitBtn').addEventListener('click', backOut);
    Some friends can be connected directly and others through the relay, in the same race. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
-const PROTO = 4, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PROTO = 5, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
 // a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
 const RELAY_URL = (LOCAL_PAGE && QS.get('relay')) || 'wss://windvale-relay.indvale-ally.workers.dev';
@@ -2753,11 +2766,11 @@ function netErrorText(err) {
   return 'Something went wrong with the connection. Please try again.';
 }
 function lbStatus(text, err = false) { const el = $('lbStatus'); el.textContent = text; el.classList.toggle('err', err); }
-function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 4; k++) $('rv' + k).setAttribute('aria-checked', String(k - 1 === v)); }
+function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 5; k++) $('rv' + k).setAttribute('aria-checked', String(k - 1 === v)); }
 function showRivalsInfo() {
   const el = $('lbRivalsInfo'); if (!mp || mp.role !== 'guest' || !mp.hello) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${['Easy', 'Normal', 'Hard'][mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
+  el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${['Easy', 'Normal', 'Hard', 'Elite'][mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
     + (mp.dmg ? ' Damage is on: crashes slow the cars down.' : ' Damage is off.');
 }
 // the people in the lobby, each with their car's colour and their ping (the time a message takes to the host's computer and back)
@@ -3026,7 +3039,7 @@ function onHostNet(d) {
       if (d.track !== TRACK.id) { failJoin('The host is on a different track. Ask them for a new link.'); break; }
       my.hello = true; my.names[0] = cleanName(d.name); refreshLobby(); break;
     case 'lobby': {
-      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 2); my.dmg = d.dmg === true; my.live = d.live === true;
+      my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 3); my.dmg = d.dmg === true; my.live = d.live === true;
       if (d.you >= 1 && d.you < MAX_PLAYERS) my.seat = d.you | 0;
       my.players = (Array.isArray(d.players) ? d.players : []).filter((p) => Array.isArray(p) && p[0] >= 0 && p[0] < MAX_PLAYERS).map((p) => [p[0] | 0, cleanName(p[1])]);
       for (const [s, n] of my.players) my.names[s] = n;
@@ -3049,7 +3062,7 @@ function guestStart(d) {
   if (!seats.includes(0) || !seats.includes(you) || you === 0) return;
   my.raceNo = d.n | 0; my.inRace = true; my.seat = you; my.live = false;
   if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
-  difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true;
+  difficulty = clamp(d.diff | 0, 0, 3); raceDamage = d.dmg === true;
   setRoster(seats, you, !!d.rivals);
   beginRace();
   cdT = Math.max(1, 3.6 - my.lag); // line up "Go!" with the host's, allowing for the time the message took
@@ -3158,7 +3171,7 @@ function takeStates(d, g) {
 // ---- lobby controls ----
 $('lbStart').addEventListener('click', () => { if ($('lobby').dataset.role === 'host') hostStart(); else joinRace(pendingJoin); });
 $('lbBack').addEventListener('click', leaveFriend);
-for (let k = 0; k < 4; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); });
+for (let k = 0; k < 5; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); });
 $('lbName').addEventListener('input', () => {
   myName = cleanName($('lbName').value); store.set('windvale.name', myName);
   if (mp?.role === 'host') { mp.names[0] = myName; sendLobby(); renderPlayers(); } else send({ t: 'name', name: myName });
@@ -3443,13 +3456,13 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, limits, laneLimit, CORNERS, NEXT_C, GATES, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, limits, laneLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 2)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; }
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked } })); } catch (e) { /* optional */ }
   $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
   $('menuLede').textContent = TRACK.lede;
