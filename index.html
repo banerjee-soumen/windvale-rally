@@ -427,10 +427,21 @@ if (TRACK.tarmac) {
   }
 }
 
+// how far from the middle of the road a rival may drive, on each side at each point: on tarmac to within 0.8 m of the road
+// edge (its wheels then just reach the edge), but no nearer than 1.3 m to it beside a kerb, so it stays off the kerb, which
+// has less grip than the road; on loose gravel, 1.2 m from the edge. The limit changes gently along the road (5 cm a metre
+// at most), so a path along it has no kinks
+const EDGE_L = new Float32Array(N), EDGE_R = new Float32Array(N), EDGE_GAP = TRACK.tarmac ? 0.8 : 1.2;
+for (let i = 0; i < N; i++) { EDGE_L[i] = KERB[i] & 1 ? HW - 1.3 : HW - EDGE_GAP; EDGE_R[i] = KERB[i] & 2 ? HW - 1.3 : HW - EDGE_GAP; }
+for (const E of [EDGE_L, EDGE_R]) for (let pass = 0; pass < 2; pass++) {
+  for (let i = 1; i <= 2 * N; i++) E[W(i)] = Math.min(E[W(i)], E[W(i - 1)] + 0.1);
+  for (let i = 2 * N; i >= 1; i--) E[W(i - 1)] = Math.min(E[W(i - 1)], E[W(i)] + 0.1);
+}
+const onRoadLat = (i, lat) => clamp(lat, -EDGE_R[i], EDGE_L[i]);
 // the racing line: the smoothest path round the track within the road, so the least bending overall: wide into a corner,
 // to the inside in the middle of it, wide again on the way out. RL is how far it sits left (+) or right (-) of the middle
 // of the road. Found by nudging each point sideways, again and again, to even out the bend between it and its neighbours,
-// first over long stretches then short ones, never closer than 1.5 m to the road edge
+// first over long stretches then short ones, within the limits above. RL_LIM: the room for passing and defending
 const RL = new Float32Array(N), RL_LIM = HW - 1.5;
 {
   const px = new Float32Array(N), pz = new Float32Array(N);
@@ -439,7 +450,7 @@ const RL = new Float32Array(N), RL_LIM = HW - 1.5;
     for (let i = 0; i < N; i++) {
       const a2 = W(i - 2 * s), a1 = W(i - s), b1 = W(i + s), b2 = W(i + 2 * s);
       const dx = px[a2] - 4 * px[a1] + 6 * px[i] - 4 * px[b1] + px[b2], dz = pz[a2] - 4 * pz[a1] + 6 * pz[i] - 4 * pz[b1] + pz[b2];
-      RL[i] = clamp(RL[i] - (dx * NX[i] + dz * NZ[i]) * 0.1, -RL_LIM, RL_LIM);
+      RL[i] = onRoadLat(i, RL[i] - (dx * NX[i] + dz * NZ[i]) * 0.1);
     }
   }
 }
@@ -469,22 +480,32 @@ function cornerSpeeds(lat) {
 // limit speed); on straights, flat out; and slow enough before each corner to brake for it in time.
 // Worked out for each path and skill the first time it is needed, then kept
 const LINE_C = cornerSpeeds((i) => RL[i]); // along the racing line
-// and along five fixed lanes across the road, for a rival that has left the racing line to pass or defend
+// along five fixed lanes across the road, for a rival holding a place across the road to pass or defend (its path then
+// curves with the road itself)
 const LANE_LATS = [-RL_LIM, -RL_LIM / 2, 0, RL_LIM / 2, RL_LIM], LANE_C = LANE_LATS.map((l) => cornerSpeeds(() => l));
+// and along paths beside the racing line, 4 and 8 m to either side (kept within the road), for a rival that has drifted a
+// little off the line: in a corner, a path just outside the line bends a little less than the line, one inside a little more
+const SIDE_OFFS = [-8, -4, 0, 4, 8], SIDE_C = SIDE_OFFS.map((o) => (o === 0 ? LINE_C : cornerSpeeds((i) => onRoadLat(i, RL[i] + o))));
 const limCache = new Map();
-function limits(path, skill) { // path: -1 the racing line, 0 to 4 a lane
+function limits(path, skill) { // path: -1 the racing line, 0 to 4 a lane, 5 to 9 a path beside the racing line
   const q = Math.round(clamp(skill, 0.3, 1.5) * 100), key = path * 1000 + q;
   let v = limCache.get(key); if (v) return v;
   // braking short of the car's best (turning in while braking needs grip too): the better the driver, the harder it brakes
-  const { v: vc, seg } = path < 0 ? LINE_C : LANE_C[path], s = q / 100, dec = SURF.decel * clamp(0.62 + 0.28 * s, 0.8, 0.92);
+  const { v: vc, seg } = path < 0 ? LINE_C : path < 5 ? LANE_C[path] : SIDE_C[path - 5], s = q / 100, dec = SURF.decel * clamp(0.62 + 0.28 * s, 0.8, 0.92);
   v = new Float32Array(N);
   for (let i = 0; i < N; i++) v[i] = Math.min(SURF.vmax, vc[i] * s);
   for (let pass = 0; pass < 3; pass++) for (let i = N - 1; i >= 0; i--) { const nx = v[W(i + 1)]; v[i] = Math.min(v[i], Math.sqrt(nx * nx + 2 * dec * seg[i])); }
   limCache.set(key, v); return v;
 }
+// the speed limit at point i for a car holding its place at lat across the road: between those of the lanes either side of it
 function laneLimit(i, lat, skill) {
   const f = clamp((lat + RL_LIM) / (RL_LIM / 2), 0, 3.999), k = f | 0;
   return lerp(limits(k, skill)[i], limits(k + 1, skill)[i], f - k);
+}
+// and for a car at lat that is following the racing line, off it a little: between the paths beside the line either side of it
+function sideLimit(i, lat, skill) {
+  const f = clamp((lat - RL[i] + 8) / 4, 0, 3.999), k = f | 0;
+  return lerp(limits(5 + k, skill)[i], limits(6 + k, skill)[i], f - k);
 }
 const PROFILE = limits(-1, 1); // the full grip limit along the racing line (for testing)
 // the corners worth fighting over (tighter than a 110 m radius), and for every point of the track the next one's number.
@@ -2225,12 +2246,13 @@ function playerTarget(c, dt) {
   return c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45);
 }
 // racecraft: how keen each difficulty is to try a pass at a corner, to defend one, and how much later it brakes when attacking
+const OFF_SKILL = TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes
 const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.35, 0.6, 0.8, 0.9], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
 // a rival's plan for the next corner: c.tac is 0 (just race), 1 (attack: pass on side c.tacSide), 2 (defend: cover the inside)
 // or 3 (pass on a straight). It holds that plan until the corner's middle is behind it
 function racecraft(c, vf, speed, sk, sy, cy, dt) {
   let ahead = null, gapA = 1e9, behind = null, gapB = 1e9, block = 1e9, slowInWay = null;
-  let latMin = -(HW - 1.6), latMax = HW - 1.6;
+  let latMin = -EDGE_R[c.idx], latMax = EDGE_L[c.idx];
   for (const o of cars) {
     if (o === c) continue;
     const dx = o.x - c.x, dz = o.z - c.z, lz = dx * sy + dz * cy, lx = dx * cy - dz * sy, ov = o.vx * sy + o.vz * cy;
@@ -2307,7 +2329,11 @@ function aiTarget(c, dt) {
   // (the racing line swings across the road through a corner, and the car must not be dragged along with it)
   if (plan.onLine) { c.dev = approach(c.dev, 0, rate); c.hold = RL[j] + c.dev; }
   else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - RL[j]; }
-  const aim = clamp(RL[j] + c.dev, -(HW - 1.6), HW - 1.6);
+  // drifting away from the racing line towards the road edge (the line itself sweeps across the road through a corner, so
+  // what counts is the drift from it), and less than about 0.8 s from the edge: aim further in (and, below, ease off the pedals)
+  const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((RL[W(c.idx + 2)] - RL[W(c.idx - 2)]) / (4 * DS)) * vf;
+  const drift = (vLat - lineV) * Math.sign(c.lat), room = HW - Math.abs(c.lat), edgeRisk = drift > 0.5 ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
+  const aim = onRoadLat(j, RL[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk); c.edgeRisk = edgeRisk; // (kept for testing)
   const dx = TX[j] + NX[j] * aim - c.x, dz = TZ[j] + NZ[j] * aim - c.z;
   const lz = dx * sy + dz * cy, lx = dx * cy - dz * sy;
   let d = Math.atan2(2 * L * lx, Math.max(lz * lz + lx * lx, 1));
@@ -2318,14 +2344,24 @@ function aiTarget(c, dt) {
   if (vf > 3) d = clamp(d + clamp(Math.atan2(vl + c.w * P.a, vf), -0.5, 0.5) * 0.9 - (c.w - (vf * 2 * lx) / Math.max(lz * lz + lx * lx, 1)) * 0.03, -0.6, 0.6);
   // and steer to the tyres' limit, not past it: the front tyres grip best when they point about 7° off the way they are
   // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed)
-  if (vf > 3) { const dirF = Math.atan2(vl + c.w * P.a, vf); d = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); }
+  let short = 0; // how much more lock it wanted than the tyres can use
+  if (vf > 3) { const dirF = Math.atan2(vl + c.w * P.a, vf), dc = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); short = Math.abs(d - dc); d = dc; }
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
-  const sk = sk0 * (c.tac === 1 ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(-1, sk), off = Math.abs(c.lat - RL[c.idx]) > 0.6, latNow = clamp(c.lat, -RL_LIM, RL_LIM);
+  // A little off the line while following it, no faster than the paths beside the line allow. Holding a place across the
+  // road (to pass or defend), or well off the line, also no faster than the fixed lanes allow, where it is and where it is
+  // heading. And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
+  // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
+  const sk = sk0 * (c.tac === 1 ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(-1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
+  const off = offNow > 0.6 || offAim > 0.6, lanes = !plan.onLine || offNow > 2.5, skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
+  const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
   let vt = 1e9;
-  const latAim = clamp(c.hold, -RL_LIM, RL_LIM); // off the line, the lane it is in and the lane it is heading for both count
-  const skLane = Math.min(sk, 1.02); // off the racing line, near the road's edge, nobody pushes past the grip limit
-  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) { const i = W(c.idx + k); vt = Math.min(vt, off ? Math.min(LIM[i], laneLimit(i, latNow, skLane), laneLimit(i, latAim, skLane)) : LIM[i]); }
+  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) {
+    const i = W(c.idx + k); let v = LIM[i];
+    if (off) v = Math.min(v, sideLimit(i, c.lat, skNow), sideLimit(i, c.hold, skAim));
+    if (off && lanes) v = Math.min(v, laneLimit(i, latNow, skNow), laneLimit(i, latAim, skAim));
+    vt = Math.min(vt, v);
+  }
   if (blockSpeed < 1e8) vt = Math.min(vt, blockSpeed - 0.5);
   if (plan.squeezed) vt *= 0.95; // no room alongside: lift and drop back
   if (!c.onRoad) vt = Math.min(vt, 24);
@@ -2336,6 +2372,10 @@ function aiTarget(c, dt) {
   c.in.thr *= clamp(AIT.thrOff[difficulty] - (AIT.thrK[difficulty] * Math.abs(c.alat)) / (muNow * G), 0.25, 1);
   if (Math.abs(c.slipR) > AIT.slip) c.in.thr *= 0.5;
   if (Math.abs(c.slipR) > 0.18) { c.in.thr *= 0.5; c.in.brk *= 0.5; } // the rear is sliding: ease off both pedals
+  // the front tyres are at their limit and the car still isn't turning enough (running wide): lift, and if it is well
+  // short of the turn it wants, brake gently, so it slows to a speed it can turn at
+  else if (short > 0.03 && vf > 8) { const k = clamp((short - 0.03) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, 0.3 * k); }
+  if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * edgeRisk); } // running out of road
   if (vf < -1) { c.in.thr = 1; c.in.brk = 0; }
   return d;
 }
@@ -2346,8 +2386,9 @@ let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
 // how hard the rivals corner, on Easy, Normal, Hard and Elite, as a share of the grip-limit speed (which allows for 95% of
-// the tyres' grip; above about 1.03 they are pushing as hard as the tyres allow, and from about 1.25 they start to make mistakes)
-const DIFF = [0.7, 0.78, 0.95, 1.12];
+// the tyres' grip). A lone rival is fastest at about 1.1 to 1.15; above that it slides wide more than it gains, and from
+// about 1.2 it starts to make mistakes
+const DIFF = [0.67, 0.75, 0.95, 1.12];
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
@@ -3456,7 +3497,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, limits, laneLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, PROFILE, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
