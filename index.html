@@ -187,6 +187,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <div><dt>Lap</dt><dd id="lapTxt">1 / 3</dd></div>
       <div><dt>Time</dt><dd id="timeTxt">0:00.00</dd></div>
       <div><dt>Best lap</dt><dd id="bestTxt">–</dd></div>
+      <div id="fpsRow" hidden><dt>FPS</dt><dd id="fpsTxt">–</dd></div>
       <div id="dmgRow" hidden><dt>Damage</dt><dd><span class="dbar"><i id="dmgFill"></i></span></dd></div>
     </dl>
     <ol id="board" aria-label="Race order"></ol>
@@ -234,6 +235,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
       <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
+      <label class="chk"><input type="checkbox" id="fpsOn" role="switch"><span>Frames per second<small>Shows in the race panel how many pictures a second the game draws: 60 is smooth, below 30 feels jerky.</small></span></label>
       <label class="chk"><input type="checkbox" id="rline" role="switch"><span>Racing line<small>Shows the fastest line on the road ahead. Green: your speed is fine. Yellow: you'll need to brake soon. Red: you're too fast, brake now.</small></span></label>
     </div>
     <p class="touchhelp">Hold your phone sideways and tilt it to steer, like a steering wheel: straight ahead is however you hold it at the start. Hold anywhere on the right half of the screen for gas, anywhere on the left half to brake (and to reverse once stopped). The buttons along the top put you back on the track (and set straight ahead again), change the camera, turn the sound on or off, and pause.</p>
@@ -243,7 +245,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <dt><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dt><dd>Steer</dd>
       <dt><kbd>Shift</kbd></dt><dd>Handbrake, for sliding round tight turns</dd>
       <dt><kbd>R</kbd></dt><dd>Put the car back on the track</dd>
-      <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>L</kbd></dt><dd>Camera · sound · pause · racing line</dd>
+      <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>L</kbd> · <kbd>F</kbd></dt><dd>Camera · sound · pause · racing line · frames per second</dd>
     </dl>
     <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
     <p class="best" id="bestMenu">A game controller works too: left stick to steer, triggers for gas and brake.</p>
@@ -3225,6 +3227,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') cycleCam();
   else if (e.code === 'KeyM') SFX.toggleMute();
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  else if (e.code === 'KeyF') { fpsOn = !fpsOn; $('fpsOn').checked = fpsOn; showFps(); saveSettings(); showMsg(fpsOn ? 'Frame counter on' : 'Frame counter off', 0.9); }
   else if (e.code === 'KeyL') { lineOn = !lineOn; $('rline').checked = lineOn; saveSettings(); showMsg(lineOn ? 'Racing line on' : 'Racing line off', 0.9); }
   else if (e.code === 'Enter' && state === 'menu' && !$('startBtn').disabled) startRace();
 });
@@ -3284,7 +3287,7 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -3297,7 +3300,7 @@ function beginRace() {
 function startRace() { if (mp) return; goLandscape(); enableTilt(true); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -4091,9 +4094,13 @@ function kerbFeel(dt) {
   kerbBuzzT -= dt; if (kerbBuzzT <= 0) { rumble(0.22 * b); kerbBuzzT = c.kerb ? 0.12 : 0.16; }
 }
 let last = performance.now(), acc = 0;
+// the frame counter (a setting): pictures drawn over each half second
+let fpsOn = false, fpsN = 0, fpsT = 0;
+const showFps = () => { $('fpsRow').hidden = !fpsOn; };
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+  if (fpsOn && raw > 0) { fpsN++; fpsT += raw; if (fpsT >= 0.5) { setText('fpsTxt', String(Math.round(fpsN / fpsT))); fpsN = 0; fpsT = 0; } }
   stepFrame(dt);
 }
 function stepFrame(dt) {
@@ -4137,9 +4144,9 @@ window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return p
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); }
   enableTilt(false); // (on a phone: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked } })); } catch (e) { /* optional */ }
   $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars`;
   $('menuLede').textContent = TRACK.lede;
   for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
