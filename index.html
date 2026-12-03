@@ -3756,53 +3756,36 @@ function onLand(c, impact) {
 }
 
 /* ============================== sound ============================== */
-// the tyre squeal: three tyres' voices (a buzzing tone with a whistle of noise at its pitch, each wandering in pitch on its
-// own and flickering in loudness), the scrub of rubber on the road under them with a little low body, and a short echo.
-// update(level 0..1, pitch) once a frame
-const SQUEAL = { pitchK: 0.75, voices: [[1, 1], [1.012, 0.8], [0.985, 0.7]], wander: 60, jitter: 18, grit: 0.3, cut: 4200, res: 1900, scrubF: 700, body: 0.6, verb: 0.22, tone: 0.0714, scrub: 0.2 };
-function makeSqueal(ctx, dest, nb, v) {
-  const WSR = 8000; // (the slow wobbles need no more detail than this)
-  const wander = (secs, step) => { // values in -1..1 drifting smoothly to a new random one every `step` seconds, looping seamlessly
-    const k = Math.max(2, Math.round(step * WSR)), m = Math.max(2, Math.round(secs / step)), b = ctx.createBuffer(1, m * k, WSR), d = b.getChannelData(0), P = [];
-    for (let i = 0; i < m; i++) P.push(Math.random() * 2 - 1);
-    P.push(P[0]);
-    for (let i = 0; i < m; i++) for (let j = 0; j < k; j++) d[i * k + j] = P[i] + ((P[i + 1] - P[i]) * (1 - Math.cos((Math.PI * j) / k))) / 2;
-    return b;
+// the tyre screech on tarmac: a recording of a skid (from GFX Sounds), 1.8 s cut from a longer one (sounds/tyre-screech.mp3).
+// A slide plays its build-up once (0.5 to 1.1 s into the file), then holds with short overlapping pieces from random points in
+// its steady part (1.0 to 1.76 s), so it never repeats exactly. The pitch follows the slide, the volume its strength, and a
+// weak slide sounds duller. update(level 0..1, pitch) once a frame
+const SCREECH = { url: 'sounds/tyre-screech.mp3', rise: [0.5, 1.1], hold: [1.0, 1.76], piece: 0.36, fade: 0.1, vol: 0.146 };
+function makeScreech(ctx, dest, buf) {
+  const S = SCREECH, out = ctx.createGain(); out.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5; lp.frequency.value = 3000;
+  out.connect(lp).connect(dest);
+  const K = 32, up = new Float32Array(K), down = new Float32Array(K); // equal-power fades, so overlapping pieces hold steady
+  for (let i = 0; i < K; i++) { up[i] = Math.sin(((i / (K - 1)) * Math.PI) / 2); down[i] = Math.cos(((i / (K - 1)) * Math.PI) / 2); }
+  let on = false, quiet = 0, next = 0, rate = 1, lastT = 0;
+  const piece = (t, from, len, fadeIn) => { // plays one piece; returns when the next should start
+    const r = rate * (0.97 + Math.random() * 0.06), s = ctx.createBufferSource(), g = ctx.createGain(), dur = len / r, f = Math.min(S.fade, dur / 2);
+    s.buffer = buf; s.playbackRate.value = r; g.gain.value = 0;
+    g.gain.setValueCurveAtTime(up, t, fadeIn); g.gain.setValueCurveAtTime(down, t + dur - f, f);
+    s.connect(g).connect(out); s.start(t, from, len); s.stop(t + dur + 0.02);
+    return t + dur - f;
   };
-  const mod = (secs, step, depth) => { const s = ctx.createBufferSource(); s.buffer = wander(secs, step); s.loop = true; const g = ctx.createGain(); g.gain.value = depth; s.connect(g); s.start(); return g; };
-  const noise = (off) => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; s.start(0, off); return s; };
-  const out = ctx.createGain(); out.connect(dest);
-  if (v.verb) { // a short echo off the surroundings, darker as it fades
-    const sr = ctx.sampleRate, n = Math.round(sr * 0.5), ir = ctx.createBuffer(2, n, sr);
-    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = Math.round(sr * 0.012); i < n; i++) { const t = i / n; lp += (Math.random() * 2 - 1 - lp) * (0.5 - 0.42 * t); d[i] = lp * (1 - t) ** 2.2; } }
-    const cv = ctx.createConvolver(); cv.buffer = ir; const wet = ctx.createGain(); wet.gain.value = v.verb; out.connect(cv).connect(wet).connect(dest);
-  }
-  const tone = ctx.createGain(); tone.gain.value = 0;
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = v.cut; lp.Q.value = 0.7;
-  const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = v.res; pk.Q.value = 1.4; pk.gain.value = 5; // the tread's ring
-  tone.connect(lp).connect(pk).connect(out);
-  const parts = [], f0 = 1000 * v.pitchK;
-  v.voices.forEach(([r, lvl], i) => {
-    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f0 * r;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 12; bp.frequency.value = f0 * r;
-    const w = mod(5 + i * 1.7, 0.16, v.wander), j = mod(1.1 + i * 0.37, 0.025, v.jitter); // (in cents)
-    for (const p of [o.detune, bp.detune]) { w.connect(p); j.connect(p); }
-    const og = ctx.createGain(); og.gain.value = 0.5 * lvl; const ng = ctx.createGain(); ng.gain.value = 4 * lvl;
-    const vg = ctx.createGain(); vg.gain.value = 1 - v.grit; mod(0.9 + i * 0.29, 0.011, v.grit).connect(vg.gain);
-    o.connect(og).connect(vg); noise(0.3 + i * 0.41).connect(bp).connect(ng).connect(vg); vg.connect(tone); o.start();
-    parts.push([o.frequency, r], [bp.frequency, r]);
-  });
-  const scrub = ctx.createGain(); scrub.gain.value = 0; scrub.connect(out);
-  const chat = ctx.createGain(); chat.gain.value = 0.55; mod(1.9, 0.018, 0.45).connect(chat.gain); chat.connect(scrub); // the rubber chattering
-  const sb = ctx.createBiquadFilter(); sb.type = 'bandpass'; sb.frequency.value = v.scrubF; sb.Q.value = 0.9; noise(0.9).connect(sb).connect(chat);
-  const bl = ctx.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 260; const bg = ctx.createGain(); bg.gain.value = v.body; noise(1.45).connect(bl).connect(bg).connect(chat);
   return {
-    tone, scrub,
     update(level, pitch) {
-      const t = ctx.currentTime, f = pitch * v.pitchK * (1 + (Math.random() - 0.5) * 0.04);
-      for (const [p, r] of parts) p.setTargetAtTime(f * r, t, 0.04);
-      tone.gain.setTargetAtTime(v.tone * level ** 1.25, t, 0.06);
-      scrub.gain.setTargetAtTime(v.scrub * level ** 0.7, t, 0.06);
+      const t = ctx.currentTime, dt = Math.min(0.1, t - lastT); lastT = t;
+      rate = clamp(pitch / 1350, 0.8, 1.15);
+      quiet = level > 0.05 ? 0 : quiet + dt;
+      if (!on && level > 0.05) { on = true; next = piece(t + 0.01, S.rise[0], S.rise[1] - S.rise[0], 0.01); } // a slide starts: the build-up
+      else if (on && level < 0.02 && quiet > 0.25) on = false;
+      if (next < t - 0.05) next = t; // (after a pause)
+      while (on && next < t + 0.12) next = piece(next, S.hold[0] + Math.random() * (S.hold[1] - S.hold[0] - S.piece), S.piece, S.fade);
+      out.gain.setTargetAtTime(S.vol * level, t, 0.05);
+      lp.frequency.setTargetAtTime(1500 + 10000 * level ** 1.5, t, 0.08);
     },
   };
 }
@@ -3825,7 +3808,9 @@ const SFX = {
       const kn = ctx.createBufferSource(); kn.buffer = nb; kn.loop = true; const kf = ctx.createBiquadFilter(); kf.type = 'lowpass'; kf.frequency.value = 320;
       const chop = ctx.createGain(); chop.gain.value = 0.5; const ko = ctx.createOscillator(); ko.type = 'square'; ko.frequency.value = 20; const kd = ctx.createGain(); kd.gain.value = 0.5; ko.connect(kd).connect(chop.gain); ko.start();
       const kg = ctx.createGain(); kg.gain.value = 0; kn.connect(kf).connect(chop).connect(kg).connect(this.master); kn.start(); this.kerb = kg; this.kerbOsc = ko;
-      if (TRACK.tarmac) this.squeal = makeSqueal(ctx, this.master, nb, SQUEAL); // tyre squeal, on tarmac
+      // the tyre screech, on tarmac (until it has loaded, or if it can't, as when the game is opened straight from a file, the
+      // scrubbing noise stands in)
+      if (TRACK.tarmac) fetch(SCREECH.url).then((r) => r.arrayBuffer()).then((ab) => new Promise((ok, no) => ctx.decodeAudioData(ab, ok, no))).then((buf) => { this.squeal = makeScreech(ctx, this.master, buf); }).catch(() => {});
     } catch (e) { this.ctx = null; }
   },
   makeEngine() {
