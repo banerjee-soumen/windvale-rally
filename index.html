@@ -3862,16 +3862,17 @@ function updateAudio() {
   SFX.set(SFX.skid, (c.onRoad ? (squeals ? (WET ? 0.1 : 0.05) : 0.2) : 0.06) * Math.min(1, skid) * Math.min(1, speed / 10));
   if (SFX.squeal) {
     // the squeal: from just short of the tyres' grip limit (the back at 95% of its grip, the front at 96%), louder the further
-    // past it; braking past what the front tyres can take (softer with driving help, which acts like ABS); the handbrake;
-    // wheelspin pulling away (softer with driving help, which stops the spin), fading out from 20 to 45 km/h. The back
-    // sliding squeals highest, the front pushing wide lower, locking brakes highest of all. In the rain the tyres mostly hiss
+    // past it; braking hard, from 90% of what the front tyres can take, loud at 120% (as a full press of the brake asks; a
+    // little softer with driving help, which acts like ABS), on until nearly stopped; the handbrake; wheelspin pulling away
+    // (softer with driving help, which stops the spin), fading out from 20 to 45 km/h. The back sliding squeals highest, the
+    // front pushing wide lower. In the rain the tyres mostly hiss
     let sq = 0, pitch = 1150;
     if (squeals && live && c.grounded && c.onRoad && speed > 0.5) {
       const rear = clamp((Math.abs(c.slipR) - 0.08) / 0.12, 0, 1), front = clamp((Math.abs(c.slipF) - 0.075) / 0.15, 0, 0.75);
-      const lock = speed > 6 ? smooth(1, 1.4, c.lockR || 0) * (c.assist ? 0.35 : 0.8) : 0, hb = c.in.hb ? 0.5 : 0;
+      const lock = smooth(0.9, 1.2, c.lockR || 0) * (c.assist ? 0.75 : 1) * clamp((speed - 2) / 5, 0, 1), hb = c.in.hb ? 0.5 : 0;
       const spin = smooth(1.05, 1.7, c.spinR || 0) * (c.assist ? 0.35 : 0.8) * clamp((12.5 - speed) / 7, 0, 1);
-      const k = clamp((speed - 3) / 9, 0, 1), sum = (rear + front + lock + hb) * k + spin; // (a slide is quiet at walking pace)
-      if (sum > 0.001) { sq = Math.min(1, sum); pitch = ((rear * 1180 + front * 880 + lock * 1500 + hb * 1180) * k + spin * 1300) / sum + 220 * sq; }
+      const k = clamp((speed - 3) / 9, 0, 1), sum = (rear + front + hb) * k + lock + spin; // (a slide is quiet at walking pace)
+      if (sum > 0.001) { sq = Math.min(1, sum); pitch = ((rear * 1180 + front * 880 + hb * 1180) * k + lock * 1300 + spin * 1300) / sum + 220 * sq; }
       if (WET) sq *= 0.35;
     }
     SFX.squeal.update(sq, pitch);
