@@ -132,6 +132,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .tcard:hover{filter:brightness(.8) saturate(.9)}
 .tcard.sel{transform:none;filter:none;border-color:var(--gold);box-shadow:0 18px 50px rgba(5,14,20,.5),0 0 0 4px rgba(236,200,116,.2)}
 .tcard:focus-visible{outline:2px solid var(--parch);outline-offset:3px}
+.padnav button:focus,.padnav input:focus,.padnav summary:focus{outline:3px solid var(--gold);outline-offset:3px}
 .art{position:relative;display:block;aspect-ratio:16/10}
 .art svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .art::after{content:'';position:absolute;inset:0;pointer-events:none}
@@ -2826,11 +2827,11 @@ function stepCar(c, dt) {
       if (drive > 0) { Fxr = Math.min(Fxr, (c.assist ? 0.78 : 0.88) * muR * Nr); if (c.assist && Math.abs(c.slipR) > 0.14) Fxr *= 0.5; }
       Fxr = clamp(Fxr, -muR * Nr, muR * Nr);
     }
-    // for the controller's rumble: how far the power asks past what the rear tyres can put down (wheelspin), and the
-    // brakes past what the front tyres can take (they would lock), 0 to 1
+    // for the controller's rumble: how much of the rear tyres' grip the power asks for, and of the front tyres' grip the
+    // brakes ask for. 1 is right at the limit; above it the wheels would spin, or lock
     if (c.isPlayer) {
-      c.spin = drive > 0 && !c.in.hb ? clamp((drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) - 1, 0, 1) : 0;
-      c.lock = brakeAmt > 0.05 && vabs > 2 ? clamp((brakeF * 0.68) / (0.85 * muF * Nf) - 1, 0, 1) : 0;
+      c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
+      c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.68) / (0.85 * muF * Nf) : 0;
     }
     const Fxf = -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
@@ -3455,15 +3456,19 @@ function updateAudio() {
    - nearing the grip limit: a faint fine buzz (the small, quick motor) that grows as the front tyres near the angle at
      which they grip hardest, so the limit can be felt before it is crossed. Past it, the front scrubs harder (pushing wide)
    - the back sliding (a drift, or a spin starting): the big, deep motor, more the further it slides
-   - wheelspin under power, and braking harder than the tyres can take: the small motor
+   - the triggers (Xbox controllers in Chrome and Edge; others have no motors there): the right trigger buzzes as the power
+     nears what the rear tyres can put down, and harder past it (wheelspin); the left trigger as the brakes near what the
+     front tyres can take, and harder past it (they would lock). So the limit can be felt in the fingers, accelerating and
+     braking. Without trigger motors this goes to the small motor, from the limit on
    - the ground: grass and gravel verges, kerbs and cobbles rumble, more with speed; a gravel road hums faintly
    - a gear change up: a short knock
    A crash or a hard landing plays a strong jolt that takes over for a moment.
    Sending to a controller too often can stall its buttons and sticks (20 updates a second froze a controller on Windows).
    So an update goes only when the feel changes clearly (in steps of 0.1), at most about 6 a second, each lasting long
-   enough to run into the next, plus a refresh every half second while it lasts. Only the two main motors are used */
+   enough to run into the next, plus a refresh every half second while it lasts */
 const PEAK_F = Math.tan(Math.PI / (2 * P.CtF)) / P.Bf, PEAK_R = Math.tan(Math.PI / (2 * P.CtR)) / P.Br; // the slip angles of the most grip
-let rumbleOn = true, joltUntil = 0, feelGear = 1, feelKnockT = 0, feelOn = false, feelLastT = 0, feelLast = { weak: 0, strong: 0 };
+let rumbleOn = true, joltUntil = 0, feelGear = 1, feelKnockT = 0, feelOn = false, feelLastT = 0, feelLast = { weak: 0, strong: 0, left: 0, right: 0 };
+let feelPadId = '', feelTrig = null; // does this controller have trigger motors? (null: not known yet, so try)
 function feelMix(c) {
   const v = Math.hypot(c.vx, c.vz), sp = clamp(v / 25, 0, 1), go = c.grounded ? clamp((v - 2) / 6, 0, 1) : 0;
   const fr = Math.abs(c.slipF) / PEAK_F, rr = Math.abs(c.slipR) / PEAK_R;
@@ -3474,11 +3479,12 @@ function feelMix(c) {
     else if (c.cob) weak += 0.1 * sp;
     else if (!c.onRoad) { strong += 0.18 * sp; weak += 0.08 * sp; }
     else if (!TRACK.tarmac) strong += 0.05 * sp;
-    weak += 0.3 * (c.spin || 0) * (c.assist ? 0.6 : 1) + 0.3 * (c.lock || 0);
   }
+  const spin = c.grounded ? smooth(0.85, 1.6, c.spinR || 0) : 0, lock = c.grounded && v > 2 ? smooth(0.8, 1.35, c.lockR || 0) : 0;
+  if (feelTrig === false) weak += 0.35 * (smooth(1, 1.6, c.spinR || 0) + smooth(1, 1.35, c.lockR || 0)) * (c.grounded ? 1 : 0);
   if (feelKnockT > 0) strong += 0.3;
   const q = (x) => Math.round(Math.min(1, x) * 10) / 10; // in steps of 0.1, so small wobbles send nothing
-  return { weak: q(weak), strong: q(strong) };
+  return { weak: q(weak), strong: q(strong), left: q(lock > 0 ? 0.15 + 0.75 * lock : 0), right: q(spin > 0 ? 0.15 + 0.75 * spin : 0) };
 }
 function padFeel(dt) {
   try {
@@ -3486,15 +3492,23 @@ function padFeel(dt) {
     if (feelKnockT > 0) feelKnockT -= dt;
     if (c.gear !== feelGear) { if (!c.reverse && c.grounded && c.gear > feelGear) feelKnockT = 0.12; feelGear = c.gear; }
     const act = padRef?.vibrationActuator; if (!act?.playEffect) return;
+    if (padRef.id !== feelPadId) { feelPadId = padRef.id; feelTrig = act.effects ? act.effects.includes('trigger-rumble') : null; }
     const now = performance.now(), live = rumbleOn && (state === 'race' || state === 'finished') && !c.auto;
-    if (!live) { if (feelOn) { feelOn = false; feelLast = { weak: 0, strong: 0 }; act.reset?.()?.catch?.(() => {}); } return; }
-    if (now < joltUntil) { feelLast = { weak: -1, strong: -1 }; return; } // after a jolt, the feel is sent afresh
-    const m = feelMix(c), on = m.weak + m.strong > 0;
-    const changed = Math.abs(m.weak - feelLast.weak) >= 0.1 || Math.abs(m.strong - feelLast.strong) >= 0.1;
+    if (!live) { if (feelOn) { feelOn = false; feelLast = { weak: 0, strong: 0, left: 0, right: 0 }; act.reset?.()?.catch?.(() => {}); } return; }
+    if (now < joltUntil) { feelLast = { weak: -1, strong: -1, left: -1, right: -1 }; return; } // after a jolt, the feel is sent afresh
+    const m = feelMix(c), trig = feelTrig !== false;
+    if (!trig) m.left = m.right = 0;
+    const on = m.weak + m.strong + m.left + m.right > 0;
+    const changed = ['weak', 'strong', 'left', 'right'].some((k) => Math.abs(m[k] - feelLast[k]) >= 0.1);
     if ((!on && !feelOn) || now - feelLastT < 160 || (!changed && (!on || now - feelLastT < 450))) return;
     feelLast = m; feelLastT = now; feelOn = on;
-    if (on) act.playEffect('dual-rumble', { duration: 600, weakMagnitude: m.weak, strongMagnitude: m.strong })?.catch?.(() => {});
-    else act.reset?.()?.catch?.(() => {});
+    if (!on) { act.reset?.()?.catch?.(() => {}); return; }
+    const fx = { duration: 600, weakMagnitude: m.weak, strongMagnitude: m.strong };
+    if (trig) {
+      fx.leftTrigger = m.left; fx.rightTrigger = m.right;
+      const pr = act.playEffect('trigger-rumble', fx); // a controller that turns it down gets the main motors from now on
+      pr?.then?.(() => { if (feelTrig === null) feelTrig = true; }, () => { feelTrig = false; feelLast = { weak: -1, strong: -1, left: -1, right: -1 }; });
+    } else act.playEffect('dual-rumble', fx)?.catch?.(() => {});
   } catch (e) { /* the rumble must never stop the game */ }
 }
 
@@ -3508,13 +3522,64 @@ function pollPad() {
   if (!padRef) return;
   const gp = padRef, dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), b = (i) => gp.buttons[i] || { value: 0, pressed: false };
   pad = { steer: -dz(gp.axes[0] || 0), thr: b(7).value, brk: b(6).value, hb: b(0).pressed || b(1).pressed };
-  const now = { reset: b(3).pressed, start: b(9).pressed, cam: b(5).pressed, left: b(14).pressed, right: b(15).pressed };
+  const now = { reset: b(3).pressed, start: b(9).pressed, cam: b(5).pressed, a: b(0).pressed, b: b(1).pressed };
   if (now.reset && !padPrev.reset) requestReset();
   if (now.start && !padPrev.start) { if (state === 'menu') { if (!$('menu').hidden && $('settings').hidden) goRace(false); } else togglePause(); }
-  if (state === 'menu' && !$('menu').hidden && $('settings').hidden) { if (now.left && !padPrev.left) stepCard(-1); if (now.right && !padPrev.right) stepCard(1); }
+  const ui = uiLayer(); if (ui) padNav(gp, ui, now, b);
   if (now.cam && !padPrev.cam) cycleCam();
   padPrev = now;
 }
+// menus with a controller: the left stick or the d-pad moves between the buttons (left and right on the track card pick
+// the track, and on a slider change it), A presses, B closes the settings, resumes from pause or goes back from the lobby.
+// The button with the controller's focus wears a gold ring
+let navDir = '', navNext = 0;
+function uiLayer() { for (const id of ['settings', 'pause', 'results', 'lobby', 'menu']) { const el = $(id); if (!el.hidden) return el; } return null; }
+const inUi = (ui) => (document.activeElement && document.activeElement !== document.body && ui.contains(document.activeElement) ? document.activeElement : null);
+const focusSel = () => cardEls[cardIds.indexOf(selTrack)]?.focus({ preventScroll: true });
+function padNav(gp, ui, now, b) {
+  const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+  let dir = b(12).pressed ? 'up' : b(13).pressed ? 'down' : b(14).pressed ? 'left' : b(15).pressed ? 'right' : '';
+  if (!dir) { if (Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay)) dir = ax < 0 ? 'left' : 'right'; else if (Math.abs(ay) > 0.6) dir = ay < 0 ? 'up' : 'down'; }
+  const t = performance.now();
+  if (dir && (dir !== navDir || t >= navNext)) { navNext = t + (dir !== navDir ? 420 : 170); document.body.classList.add('padnav'); navMove(ui, dir); }
+  navDir = dir;
+  if (now.a && !padPrev.a) {
+    document.body.classList.add('padnav');
+    const cur = inUi(ui);
+    if (!cur) navFocus(ui);
+    else if (cur.classList.contains('tcard') && cur.classList.contains('sel')) goRace(false);
+    else if (cur.type !== 'range') cur.click();
+  }
+  if (now.b && !padPrev.b) {
+    if (ui.id === 'settings') closeSettings();
+    else if (ui.id === 'pause' && state === 'paused') togglePause();
+    else if (ui.id === 'lobby') $('lbBack').click();
+  }
+}
+function navFocus(ui) { if (ui.id === 'menu') focusSel(); else (ui.querySelector('.cta:not([disabled])') || ui.querySelector('button:not([disabled])'))?.focus(); }
+function navMove(ui, dir) {
+  const cur = inUi(ui), side = dir === 'left' || dir === 'right';
+  if (!cur) { navFocus(ui); if (ui.id === 'menu' && side) { stepCard(dir === 'left' ? -1 : 1); focusSel(); } return; }
+  if (side && cur.classList.contains('tcard')) { stepCard(dir === 'left' ? -1 : 1); focusSel(); return; }
+  if (side && cur.type === 'range') { cur.value = clamp(+cur.value + (dir === 'left' ? -1 : 1), +cur.min, +cur.max); cur.dispatchEvent(new Event('input', { bubbles: true })); return; }
+  // (not the arrows or the track's (i), and of the track cards only the one picked)
+  const items = [...ui.querySelectorAll('button, input, summary')].filter((e) => !e.disabled && e.getClientRects().length && !e.classList.contains('carr') && !e.classList.contains('cinfo') && !(e.classList.contains('tcard') && !e.classList.contains('sel')));
+  const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, cands = [];
+  for (const e of items) {
+    if (e === cur) continue;
+    const q = e.getBoundingClientRect(), x = q.left + q.width / 2 - cx, y = q.top + q.height / 2 - cy;
+    const along = dir === 'left' ? -x : dir === 'right' ? x : dir === 'up' ? -y : y, off = side ? Math.abs(y) : Math.abs(x);
+    if (along > 4) cands.push({ e, along, off, row: Math.abs(y) < Math.max(r.height, q.height) / 2 + 6 });
+  }
+  // up and down go to the nearest row, then the closest button in it; left and right stay in the same row if they can
+  let pool = cands, score = (c) => c.along + c.off * 2.5;
+  if (side) { const same = cands.filter((c) => c.row); if (same.length) { pool = same; score = (c) => c.along; } }
+  else if (cands.length) { const m = Math.min(...cands.map((c) => c.along)); pool = cands.filter((c) => c.along <= m + 18); score = (c) => c.off; }
+  let best = null, bs = 1e9;
+  for (const c of pool) if (score(c) < bs) { bs = score(c); best = c.e; }
+  if (best) { best.focus({ preventScroll: best.classList.contains('tcard') }); if (!best.classList.contains('tcard')) best.scrollIntoView({ block: 'nearest' }); }
+}
+addEventListener('pointerdown', () => document.body.classList.remove('padnav'), true);
 let resetCool = 0;
 function requestReset() { if ((state === 'race') && resetCool <= 0 && !player.auto) { respawnCar(player, player.idx - 2); resetCool = 1.2; } }
 function cycleCam() { camState.mode = (camState.mode + 1) % 3; showMsg(['Close camera', 'Far camera', 'Driver view'][camState.mode], 0.9); }
@@ -4481,7 +4546,7 @@ function frame(now) {
   stepFrame(dt);
 }
 function stepFrame(dt) {
-  if (state === 'paused') { renderer.render(scene, camera); return; }
+  if (state === 'paused') { pollPad(); renderer.render(scene, camera); return; }
   clock += dt; TIME.value = clock; resetCool -= dt;
   pollPad();
   if (state === 'countdown') {
