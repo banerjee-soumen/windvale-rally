@@ -3,6 +3,8 @@ name = "windvale-relay"
 main = "worker.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
+# also served at the user's free domain name: unlike workers.dev, it isn't blocked in mainland China
+routes = [{ pattern = "relay.windvale.dpdns.org", custom_domain = true }]
 
 [[durable_objects.bindings]]
 name = "ROOMS"

@@ -4222,7 +4222,10 @@ const PROTO = 6, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
 // the relay servers, tried in this order: a page that can't reach one moves on to the next. A page served from this computer
 // may point at test relays instead (?relay=ws://localhost:8787, several separated by commas) or skip the direct try (?direct=0)
-const RELAY_URLS = (LOCAL_PAGE && QS.get('relay')) ? QS.get('relay').split(',') : ['wss://windvale-relay.indvale-ally.workers.dev'];
+// (the first is the user's free domain name, which mainland China doesn't block; the second, Cloudflare's own workers.dev
+// address, is blocked there but kept for everyone else in case the first is ever down. Both are the same relay, and a
+// room is found by its code, so a host on one address and a friend on the other still meet)
+const RELAY_URLS = (LOCAL_PAGE && QS.get('relay')) ? QS.get('relay').split(',') : ['wss://relay.windvale.dpdns.org', 'wss://windvale-relay.indvale-ally.workers.dev'];
 const TRY_DIRECT = !(LOCAL_PAGE && QS.get('direct') === '0'), DIRECT_WAIT = 6000;
 const TXT_BLOCKED = "Couldn't connect to the race, either directly or through the relay server. Check your internet connection, then try again.";
 const TXT_NOT_FOUND = "Couldn't find that race. The host may have closed the page, or the link is old. Ask them for a new link.";
