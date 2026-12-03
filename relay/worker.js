@@ -16,7 +16,12 @@
 //   #{"you":2,"host":true}   on connecting: its number here, and whether the host is in the room
 //   #{"host":true|false}     the host arrived / left
 //   <message>                a message from the host, unchanged
-// What a friend sends: <message>, which goes to the host.
+//   ~3|<message>             a message from friend 3, passed straight on (see *| and +| below)
+// What a friend sends:
+//   <message>                to the host
+//   *|<message>              to the host and, straight from here, to every other friend (its car, 30 times a second:
+//                            the other friends get it without waiting for the host's page to pass it on)
+//   +|<message>              to every other friend only
 // "ka" from anyone just keeps the line open. Nothing is stored. A room exists only while someone is connected to it.
 import { DurableObject } from 'cloudflare:workers';
 
@@ -74,7 +79,12 @@ export class Room extends DurableObject {
     const me = this.info(ws), now = Date.now(); let r = this.rate.get(ws);
     if (!r || now - r.t >= 1000) { r = { t: now, n: 0 }; this.rate.set(ws, r); }
     if (++r.n > MAX_PER_SECOND[me.role === 'host' ? 'host' : 'guest']) return;
-    if (me.role === 'guest') { for (const h of this.open('host')) send(h, `${me.g}|${message}`); return; }
+    if (me.role === 'guest') {
+      const fan = message[1] === '|' && (message[0] === '*' || message[0] === '+'), body = fan ? message.slice(2) : message;
+      if (message[0] !== '+' || !fan) for (const h of this.open('host')) send(h, `${me.g}|${body}`);
+      if (fan) for (const g of this.guests(ws)) send(g, `~${me.g}|${body}`);
+      return;
+    }
     const bar = message.indexOf('|'); if (bar < 1) return;
     const to = message.slice(0, bar), body = message.slice(bar + 1);
     for (const g of this.guests()) if (to === '*' || String(this.info(g).g) === to) send(g, body);

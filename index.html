@@ -2879,7 +2879,7 @@ const MARK = 5; // a timing mark every 5 track points (10 m): each car's race ti
 const ALL = SPECS.map((s, id) => {
   const mesh = buildCarMesh(s); scene.add(mesh.root);
   return { id, spec: s, name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
-    net: { has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, w: 0, at: 0, grounded: true, idx: 0 },
+    net: { has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, w: 0, at: 0, grounded: true, idx: 0, q: 0 },
     x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, yaw: 0, w: 0, steer: 0, steerIn: 0, in: { thr: 0, brk: 0, hb: false },
     gear: 1, rpm: IDLE, shiftT: 0, reverse: false, revT: 0, drive: 0, assist: true,
     grounded: true, gPrev: 0, airT: 0, ax: 0, alat: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0, bounce: 0, bounceV: 0,
@@ -2909,7 +2909,7 @@ function setRoster(seats, mySeat, rivals = true) {
     c.active = cars.includes(c); c.mesh.root.visible = c.active; c.skid.fill(null);
     c.isPlayer = c === player; c.human = people.includes(c); c.seat = c.human ? seats[people.indexOf(c)] : -1;
     c.remote = c.active && c !== player && (mySeat !== 0 || c.human);
-    c.net.has = false; c.net.lag = 0;
+    c.net.has = false; c.net.lag = 0; c.net.q = 0;
   }
   cars.forEach((c, k) => { c.slot = GRID_SLOTS[k]; });
   applyNames();
@@ -4218,10 +4218,11 @@ const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bj
 // so Xiaomi's and Bilibili's come first (from Beijing they answered in 3-13 ms), then Cloudflare's and Google's for everyone
 // else. (PeerJS's own relay servers no longer exist, so they are left out.)
 const ICE_SERVERS = [{ urls: 'stun:stun.miwifi.com:3478' }, { urls: 'stun:stun.chat.bilibili.com:3478' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
-const PROTO = 5, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PROTO = 6, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
-// a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
-const RELAY_URL = (LOCAL_PAGE && QS.get('relay')) || 'wss://windvale-relay.indvale-ally.workers.dev';
+// the relay servers, tried in this order: a page that can't reach one moves on to the next. A page served from this computer
+// may point at test relays instead (?relay=ws://localhost:8787, several separated by commas) or skip the direct try (?direct=0)
+const RELAY_URLS = (LOCAL_PAGE && QS.get('relay')) ? QS.get('relay').split(',') : ['wss://windvale-relay.indvale-ally.workers.dev'];
 const TRY_DIRECT = !(LOCAL_PAGE && QS.get('direct') === '0'), DIRECT_WAIT = 6000;
 const TXT_BLOCKED = "Couldn't connect to the race, either directly or through the relay server. Check your internet connection, then try again.";
 const TXT_NOT_FOUND = "Couldn't find that race. The host may have closed the page, or the link is old. Ask them for a new link.";
@@ -4231,32 +4232,36 @@ let mp = null, pendingJoin = null, rivalPick = 1, peerLoad = null;
 // a line to the relay room for this race. For a friend it looks like a PeerJS connection to the host (on/send/close).
 // For the host it carries every friend who came in this way, each known by its number in the room
 class RelayLink {
-  constructor(code, role) {
-    this.role = role; this.h = {}; this.ready = false; this.peer = false; this.dead = false; this.full = false; this.ws = null;
-    try { this.ws = new WebSocket(`${RELAY_URL}/room2/${code}?role=${role}`); } catch (e) { this.dead = true; return; }
+  constructor(code, role, url) {
+    this.role = role; this.h = {}; this.ready = false; this.wasReady = false; this.peer = false; this.dead = false; this.full = false; this.ws = null;
+    try { this.ws = new WebSocket(`${url}/room2/${code}?role=${role}`); } catch (e) { this.dead = true; return; }
     this.ws.onmessage = (e) => {
       const s = e.data; if (typeof s !== 'string') return;
       if (s[0] === '#') { let c; try { c = JSON.parse(s.slice(1)); } catch (err) { return; } if (c && typeof c === 'object') this.control(c); return; }
-      let body = s, from = 0;
-      if (role === 'host') { const bar = s.indexOf('|'); if (bar < 1) return; from = s.slice(0, bar) | 0; body = s.slice(bar + 1); }
+      let body = s, from = 0, ev = 'data';
+      if (role === 'host' || s[0] === '~') { // (from a friend: its number here, then the message; at a friend's page, '~' marks another friend's)
+        const at = s[0] === '~' ? 1 : 0, bar = s.indexOf('|'); if (bar < at + 1) return;
+        from = s.slice(at, bar) | 0; body = s.slice(bar + 1); if (at) ev = 'mate';
+      }
       let d; try { d = JSON.parse(body); } catch (err) { return; }
-      if (d && typeof d === 'object') this.emit('data', d, from);
+      if (d && typeof d === 'object') this.emit(ev, d, from);
     };
     this.ws.onclose = (e) => { clearInterval(this.ka); this.dead = true; this.ready = false; this.full = e.code === 4002; this.emit('close', e.code); };
     this.ka = setInterval(() => this.raw('ka'), 25000); // keeps idle lines from being dropped
   }
   control(c) {
     if (this.role === 'host') {
-      if (Array.isArray(c.guests)) { this.ready = true; this.emit('room'); for (const g of c.guests) this.emit('join', g | 0); }
+      if (Array.isArray(c.guests)) { this.ready = this.wasReady = true; this.emit('room'); for (const g of c.guests) this.emit('join', g | 0); }
       else if (c.join) this.emit('join', c.join | 0);
       else if (c.leave) this.emit('leave', c.leave | 0);
-    } else if ('you' in c) { this.ready = true; this.peer = !!c.host; this.emit('room'); }
+    } else if ('you' in c) { this.ready = this.wasReady = true; this.peer = !!c.host; this.emit('room'); }
     else if ('host' in c) { this.peer = !!c.host; this.emit('peer'); }
   }
   on(ev, fn) { (this.h[ev] ||= []).push(fn); return this; }
   emit(ev, x, y) { for (const fn of this.h[ev] || []) fn(x, y); }
   raw(s) { if (this.ws && this.ws.readyState === 1) this.ws.send(s); }
   send(obj) { this.raw(JSON.stringify(obj)); } // a friend's message to the host
+  sendEveryone(obj) { this.raw(`*|${JSON.stringify(obj)}`); } // a friend's message to the host and, straight from the relay, the other friends
   sendTo(g, obj) { this.raw(`${g}|${JSON.stringify(obj)}`); } // the host's message to one friend
   sendAll(text) { this.raw(`*|${text}`); } // the host's message to every friend on the relay
   close() { clearInterval(this.ka); this.dead = true; try { this.ws?.close(1000); } catch (e) { /* gone */ } }
@@ -4281,7 +4286,7 @@ const joinLink = (code) => `${location.href.split('#')[0]}#join=${code}`;
 function newSession(role, code) {
   return { role, code, peer: null, relay: null, inRace: false, raceNo: role === 'host' ? 0 : -1, sendAcc: 0, pingTimer: 0,
     names: role === 'host' ? { 0: myName } : {}, pings: {}, players: [], rivals: true, diff: 1, dmg: false, live: false,
-    tries: 0, recon: 0, relayFails: 0,
+    tries: 0, recon: 0, relayFails: 0, relayAt: 0, q: 0,
     guests: [], // the host's friends
     conn: null, dconn: null, via: null, open: false, hello: false, seat: -1, lag: 0.05, rtt: 0, lastRecv: 0, wantRelay: false, joinTimer: 0, directTimer: 0, noHostTimer: 0 }; // a friend's line to the host
 }
@@ -4404,7 +4409,7 @@ function openHostPeer(Peer, my) {
 }
 // the host stays in the relay room the whole time, so friends who can't connect directly can come in that way
 function openHostRelay(my) {
-  const r = new RelayLink(my.code, 'host');
+  const r = new RelayLink(my.code, 'host', RELAY_URLS[my.relayAt]);
   my.relay = r;
   const byId = (id) => my.guests.find((g) => g.via === 'relay' && g.relayId === id);
   r.on('room', () => { if (mp === my && my.relay === r) { my.relayFails = 0; hostLinkReady(my); } });
@@ -4419,6 +4424,7 @@ function openHostRelay(my) {
   r.on('close', () => {
     if (mp !== my || my.relay !== r) return;
     for (const g of my.guests.filter((o) => o.via === 'relay')) dropGuest(my, g);
+    if (!r.wasReady && my.relayAt < RELAY_URLS.length - 1) { my.relayAt++; openHostRelay(my); return; } // that relay can't be reached from here: the next
     if (my.relayFails++ < 8) setTimeout(() => { if (mp === my && my.relay === r) openHostRelay(my); }, 1500 * my.relayFails);
     if (!my.peer?.open && my.relayFails > 2 && !my.guests.length) lbStatus("Couldn't reach the matchmaking or relay servers. Check your internet connection, then try again.", true);
   });
@@ -4513,13 +4519,15 @@ async function joinRace(code) {
   peer.on('error', () => { if (mp === my && !my.open) guestUseRelay(my); }); // no direct route: go through the relay now
 }
 function openGuestRelay(my) {
-  const r = new RelayLink(my.code, 'guest');
+  const r = new RelayLink(my.code, 'guest', RELAY_URLS[my.relayAt]);
   my.relay = r;
   r.on('room', () => guestRelayCheck(my));
   r.on('peer', () => { if (mp !== my || my.relay !== r) return; if (!r.peer && my.open && my.via === 'relay') hostLost(); else guestRelayCheck(my); });
   r.on('data', (d) => { if (mp === my && my.relay === r && my.via === 'relay') onHostNet(d); });
+  r.on('mate', (d) => { if (mp === my && my.relay === r && my.via === 'relay' && d.t === 's') takeMate(d); });
   r.on('close', () => {
     if (mp !== my || my.relay !== r) return;
+    if (!r.wasReady && !r.full && my.relayAt < RELAY_URLS.length - 1) { my.relayAt++; openGuestRelay(my); guestRelayCheck(my); return; } // can't reach that relay: the next
     if (my.open && my.via === 'relay') hostLost();
     else if (!my.open && my.wantRelay) failJoin(r.full ? TXT_FULL : TXT_BLOCKED);
   });
@@ -4659,11 +4667,18 @@ function netSend(dt) {
   const my = mp; if (!my || !my.inRace || (state !== 'countdown' && state !== 'race' && state !== 'finished')) return;
   my.sendAcc += dt; if (my.sendAcc < 1 / 30) return;
   my.sendAcc = Math.min(my.sendAcc - 1 / 30, 0.1);
-  if (my.role === 'guest') { if (my.open) send({ t: 's', n: my.raceNo, k: [packCar(player)] }); return; }
-  const k = [], lg = {}, now = performance.now();
+  if (my.role === 'guest') {
+    if (!my.open) return;
+    // q counts this car's updates, so a page that gets one both straight from the relay and passed on by the host keeps the newer;
+    // lg: how long this page's messages take to reach the host
+    const msg = { t: 's', n: my.raceNo, k: [packCar(player)], q: ++my.q, lg: r3(my.lag) };
+    if (my.via === 'relay') my.relay.sendEveryone(msg); else send(msg);
+    return;
+  }
+  const k = [], lg = {}, qs = {}, now = performance.now();
   for (const c of cars) if (!c.remote) k.push(packCar(c));
-  for (const g of my.guests) if (g.inRace && g.pack && g.packNew) { k.push(g.pack); g.packNew = false; lg[g.pack[0]] = r3((now - g.packAt) / 1000 + g.lag); }
-  const msg = { t: 's', n: my.raceNo, k, lg };
+  for (const g of my.guests) if (g.inRace && g.pack && g.packNew) { k.push(g.pack); g.packNew = false; lg[g.pack[0]] = r3((now - g.packAt) / 1000 + g.lag); if (g.packQ) qs[g.pack[0]] = g.packQ; }
+  const msg = { t: 's', n: my.raceNo, k, lg, qs };
   if (state !== 'countdown') msg.rt = r3(raceT);
   hostBroadcast(my, msg);
 }
@@ -4674,25 +4689,43 @@ function takeStates(d, g) {
   if (!g && typeof d.rt === 'number' && isFinite(d.rt) && (state === 'race' || state === 'finished')) {
     const off = d.rt + my.lag - raceT; raceT += Math.abs(off) > 1.5 ? off : off * 0.05; // keep everyone's race clocks together
   }
-  const lg = !g && d.lg && typeof d.lg === 'object' ? d.lg : null;
+  const lg = !g && d.lg && typeof d.lg === 'object' ? d.lg : null, qs = !g && d.qs && typeof d.qs === 'object' ? d.qs : null;
   for (const a of d.k) {
-    if (!Array.isArray(a) || a.length !== PACK_LEN || !a.every((v) => typeof v === 'number' && isFinite(v))) continue;
+    if (!goodPack(a)) continue;
     const c = ALL[a[0]];
     if (!c || !c.active || !c.remote || (g && c !== ALL[SEAT_CAR[g.seat]])) continue; // a friend may only move their own car
-    const n = c.net;
-    n.x = clamp(a[1], -HALF, HALF); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -HALF, HALF); n.yaw = a[4];
-    n.vx = clamp(a[5], -90, 90); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -90, 90); n.w = clamp(a[8], -12, 12);
-    n.grounded = (a[18] & 1) !== 0; n.idx = W(a[21] | 0); n.at = simT;
-    n.lag = g ? g.lag : my.lag + clamp(Number(lg?.[a[0]]) || 0, 0, 1); // how old the update is by the time it arrives
-    if (!n.has) { n.has = true; c.x = n.x; c.y = n.y; c.z = n.z; c.yaw = n.yaw; }
-    c.steer = clamp(a[9], -0.7, 0.7); c.in.thr = clamp(a[10], 0, 1); c.in.brk = clamp(a[11], 0, 1); c.in.hb = a[12] === 1;
-    c.rpm = clamp(a[13], 0, 9000); c.gear = clamp(a[14] | 0, 1, GEARS.length); c.slipF = clamp(a[15], -2, 2); c.slipR = clamp(a[16], -2, 2); c.drive = clamp(a[17], -9000, 9000);
-    c.reverse = (a[18] & 2) !== 0; c.inPit = (a[18] & 8) !== 0; c.ghostT = (a[18] & 16) ? 0.2 : 0;
-    c.lap = clamp(a[19] | 0, 0, LAPS); c.cp = clamp(a[20] | 0, 0, 3);
-    if ((a[18] & 4) && !c.finished) { c.finished = true; c.finishTime = Math.max(0, a[22]); }
-    c.bestLap = a[23] > 0 ? a[23] : Infinity; c.alat = clamp(a[24], -40, 40); c.ax = clamp(a[25], -40, 40); c.dmg = clamp(a[26], 0, 1);
-    if (g) { g.pack = a; g.packAt = performance.now(); g.packNew = true; }
+    const q = qs ? Number(qs[a[0]]) || 0 : 0;
+    if (q) { if (q <= c.net.q) continue; c.net.q = q; } // this page already has a newer update for that car, straight from the relay
+    applyPack(c, a, g ? g.lag : my.lag + clamp(Number(lg?.[a[0]]) || 0, 0, 1)); // (how old the update is by the time it arrives)
+    if (g) { g.pack = a; g.packAt = performance.now(); g.packNew = true; g.packQ = d.q | 0; }
   }
+}
+const goodPack = (a) => Array.isArray(a) && a.length === PACK_LEN && a.every((v) => typeof v === 'number' && isFinite(v));
+// another friend's car, passed straight on by the relay (at a friend's page). Only a friend's own car: not the host's, and not
+// the rivals, which the host's page drives. Its age: the time from that friend to the relay and from the relay to here,
+// taken as half of each one's time to the host (the relay sits between them all)
+function takeMate(d) {
+  const my = mp;
+  if ((d.n | 0) !== my.raceNo || !my.inRace || !Array.isArray(d.k) || d.k.length !== 1 || !goodPack(d.k[0])) return;
+  const a = d.k[0], c = ALL[a[0]], q = d.q | 0;
+  if (!c || !c.active || !c.remote || !c.human || c === player || c === ALL[SEAT_CAR[0]] || q <= c.net.q) return;
+  c.net.q = q;
+  applyPack(c, a, clamp(((Number(d.lg) || 0) + my.lag) / 2, 0, 0.5));
+}
+// one car's update: where it is, how it's moving, and what its driver is doing
+function applyPack(c, a, lag) {
+  const n = c.net;
+  n.x = clamp(a[1], -HALF, HALF); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -HALF, HALF); n.yaw = a[4];
+  n.vx = clamp(a[5], -90, 90); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -90, 90); n.w = clamp(a[8], -12, 12);
+  n.grounded = (a[18] & 1) !== 0; n.idx = W(a[21] | 0); n.at = simT;
+  n.lag = lag;
+  if (!n.has) { n.has = true; c.x = n.x; c.y = n.y; c.z = n.z; c.yaw = n.yaw; }
+  c.steer = clamp(a[9], -0.7, 0.7); c.in.thr = clamp(a[10], 0, 1); c.in.brk = clamp(a[11], 0, 1); c.in.hb = a[12] === 1;
+  c.rpm = clamp(a[13], 0, 9000); c.gear = clamp(a[14] | 0, 1, GEARS.length); c.slipF = clamp(a[15], -2, 2); c.slipR = clamp(a[16], -2, 2); c.drive = clamp(a[17], -9000, 9000);
+  c.reverse = (a[18] & 2) !== 0; c.inPit = (a[18] & 8) !== 0; c.ghostT = (a[18] & 16) ? 0.2 : 0;
+  c.lap = clamp(a[19] | 0, 0, LAPS); c.cp = clamp(a[20] | 0, 0, 3);
+  if ((a[18] & 4) && !c.finished) { c.finished = true; c.finishTime = Math.max(0, a[22]); }
+  c.bestLap = a[23] > 0 ? a[23] : Infinity; c.alat = clamp(a[24], -40, 40); c.ax = clamp(a[25], -40, 40); c.dmg = clamp(a[26], 0, 1);
 }
 
 // ---- lobby controls ----
