@@ -3758,8 +3758,9 @@ function onLand(c, impact) {
 /* ============================== sound ============================== */
 // the tyre screech on tarmac: a recording of a skid (from GFX Sounds), 1.8 s cut from a longer one (sounds/tyre-screech.mp3).
 // A slide plays its build-up once (0.5 to 1.1 s into the file), then holds with short overlapping pieces from random points in
-// its steady part (1.0 to 1.76 s), so it never repeats exactly. The pitch follows the slide, the volume its strength, and a
-// weak slide sounds duller. update(level 0..1, pitch) once a frame
+// its steady part (1.0 to 1.76 s), so it never repeats exactly. A sudden hard slide or a hard brake skips the rest of the
+// build-up (which starts very quiet) and goes straight to full. The pitch follows the slide, the volume its strength, and a
+// weak slide sounds duller. update(level 0..1.2, pitch) once a frame
 const SCREECH = { url: 'sounds/tyre-screech.mp3', rise: [0.5, 1.1], hold: [1.0, 1.76], piece: 0.36, fade: 0.1, vol: 0.146 };
 function makeScreech(ctx, dest, buf) {
   const S = SCREECH, out = ctx.createGain(); out.gain.value = 0;
@@ -3767,23 +3768,27 @@ function makeScreech(ctx, dest, buf) {
   out.connect(lp).connect(dest);
   const K = 32, up = new Float32Array(K), down = new Float32Array(K); // equal-power fades, so overlapping pieces hold steady
   for (let i = 0; i < K; i++) { up[i] = Math.sin(((i / (K - 1)) * Math.PI) / 2); down[i] = Math.cos(((i / (K - 1)) * Math.PI) / 2); }
-  let on = false, quiet = 0, next = 0, rate = 1, lastT = 0;
-  const piece = (t, from, len, fadeIn) => { // plays one piece; returns when the next should start
+  let on = false, quiet = 0, next = 0, rate = 1, lastT = 0, rise = null; // (rise: the build-up, while it plays)
+  const piece = (t, from, len, fadeIn, to = out) => { // plays one piece; returns it, with when the next should start
     const r = rate * (0.97 + Math.random() * 0.06), s = ctx.createBufferSource(), g = ctx.createGain(), dur = len / r, f = Math.min(S.fade, dur / 2);
     s.buffer = buf; s.playbackRate.value = r; g.gain.value = 0;
     g.gain.setValueCurveAtTime(up, t, fadeIn); g.gain.setValueCurveAtTime(down, t + dur - f, f);
-    s.connect(g).connect(out); s.start(t, from, len); s.stop(t + dur + 0.02);
-    return t + dur - f;
+    s.connect(g).connect(to); s.start(t, from, len); s.stop(t + dur + 0.02);
+    return { s, next: t + dur - f };
   };
   return {
     update(level, pitch) {
       const t = ctx.currentTime, dt = Math.min(0.1, t - lastT); lastT = t;
       rate = clamp(pitch / 1350, 0.8, 1.15);
       quiet = level > 0.05 ? 0 : quiet + dt;
-      if (!on && level > 0.05) { on = true; next = piece(t + 0.01, S.rise[0], S.rise[1] - S.rise[0], 0.01); } // a slide starts: the build-up
-      else if (on && level < 0.02 && quiet > 0.25) on = false;
+      if (!on && level > 0.05) { // a slide starts: the build-up (through its own volume control, to cut it short)
+        on = true; const cut = ctx.createGain(); cut.connect(out); rise = piece(t + 0.01, S.rise[0], S.rise[1] - S.rise[0], 0.01, cut); rise.cut = cut; next = rise.next;
+      } else if (on && level < 0.02 && quiet > 0.25) on = false;
+      if (rise && on && level > 0.35 && t < rise.next - 0.12) { // suddenly hard: on to the steady part now
+        rise.cut.gain.setValueAtTime(1, t); rise.cut.gain.linearRampToValueAtTime(0, t + 0.08); rise.s.stop(t + 0.1); next = t; rise = null;
+      } else if (rise && t >= rise.next) rise = null;
       if (next < t - 0.05) next = t; // (after a pause)
-      while (on && next < t + 0.12) next = piece(next, S.hold[0] + Math.random() * (S.hold[1] - S.hold[0] - S.piece), S.piece, S.fade);
+      while (on && next < t + 0.12) next = piece(next, S.hold[0] + Math.random() * (S.hold[1] - S.hold[0] - S.piece), S.piece, S.fade).next;
       out.gain.setTargetAtTime(S.vol * level, t, 0.05);
       lp.frequency.setTargetAtTime(1500 + 10000 * level ** 1.5, t, 0.08);
     },
@@ -3862,17 +3867,17 @@ function updateAudio() {
   SFX.set(SFX.skid, (c.onRoad ? (squeals ? (WET ? 0.1 : 0.05) : 0.2) : 0.06) * Math.min(1, skid) * Math.min(1, speed / 10));
   if (SFX.squeal) {
     // the squeal: from just short of the tyres' grip limit (the back at 95% of its grip, the front at 96%), louder the further
-    // past it; braking hard, from 90% of what the front tyres can take, loud at 120% (as a full press of the brake asks; a
-    // little softer with driving help, which acts like ABS), on until nearly stopped; the handbrake; wheelspin pulling away
+    // past it; braking hard, from 80% of what the front tyres can take, at its loudest from 115% (a full press of the brake
+    // asks about 130%), louder than any slide, on until nearly stopped; the handbrake; wheelspin pulling away
     // (softer with driving help, which stops the spin), fading out from 20 to 45 km/h. The back sliding squeals highest, the
     // front pushing wide lower. In the rain the tyres mostly hiss
     let sq = 0, pitch = 1150;
     if (squeals && live && c.grounded && c.onRoad && speed > 0.5) {
       const rear = clamp((Math.abs(c.slipR) - 0.08) / 0.12, 0, 1), front = clamp((Math.abs(c.slipF) - 0.075) / 0.15, 0, 0.75);
-      const lock = smooth(0.9, 1.2, c.lockR || 0) * (c.assist ? 0.75 : 1) * clamp((speed - 2) / 5, 0, 1), hb = c.in.hb ? 0.5 : 0;
+      const lock = 1.2 * smooth(0.8, 1.15, c.lockR || 0) * clamp((speed - 2) / 5, 0, 1), hb = c.in.hb ? 0.5 : 0;
       const spin = smooth(1.05, 1.7, c.spinR || 0) * (c.assist ? 0.35 : 0.8) * clamp((12.5 - speed) / 7, 0, 1);
       const k = clamp((speed - 3) / 9, 0, 1), sum = (rear + front + hb) * k + lock + spin; // (a slide is quiet at walking pace)
-      if (sum > 0.001) { sq = Math.min(1, sum); pitch = ((rear * 1180 + front * 880 + hb * 1180) * k + lock * 1300 + spin * 1300) / sum + 220 * sq; }
+      if (sum > 0.001) { sq = Math.min(Math.max(1, lock), sum); pitch = ((rear * 1180 + front * 880 + hb * 1180) * k + lock * 1300 + spin * 1300) / sum + 220 * sq; }
       if (WET) sq *= 0.35;
     }
     SFX.squeal.update(sq, pitch);
