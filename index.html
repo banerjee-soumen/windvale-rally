@@ -389,7 +389,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <div class="trow"><label for="damage" class="tlbl">Damage</label><button type="button" class="ibtn" aria-label="About damage" aria-expanded="false" aria-controls="tip-damage">i</button><input type="checkbox" class="sw" id="damage" role="switch"></div>
       <p class="tip" id="tip-damage" hidden>Crashes make cars slower and harder to turn: yours and the rivals'.</p>
       <div class="trow"><label for="wearOn" class="tlbl">Tyre wear</label><button type="button" class="ibtn" aria-label="About tyre wear" aria-expanded="false" aria-controls="tip-wearOn">i</button><input type="checkbox" class="sw" id="wearOn" role="switch"></div>
-      <p class="tip" id="tip-wearOn" hidden>Tyres lose grip as they wear, faster when sliding. New ones at a pit stop.</p>
+      <p class="tip" id="tip-wearOn" hidden>Tyres lose grip as they wear: faster when sliding, spinning the wheels or locking the brakes. New ones at a pit stop.</p>
       <div class="trow"><label for="fuelOn" class="tlbl">Fuel</label><button type="button" class="ibtn" aria-label="About fuel" aria-expanded="false" aria-controls="tip-fuelOn">i</button><input type="checkbox" class="sw" id="fuelOn" role="switch"></div>
       <p class="tip" id="tip-fuelOn" hidden>A full tank lasts about 13 minutes. Refill at a pit stop; run dry and the car crawls.</p>
       <div class="trow"><label for="rline" class="tlbl">Racing line</label><button type="button" class="ibtn" aria-label="About racing line" aria-expanded="false" aria-controls="tip-rline">i</button><input type="checkbox" class="sw" id="rline" role="switch"></div>
@@ -2855,12 +2855,10 @@ function stepCar(c, dt) {
       if (drive > 0) { Fxr = Math.min(Fxr, (c.assist ? 0.78 : 0.88) * muR * Nr); if (c.assist && Math.abs(c.slipR) > 0.14) Fxr *= 0.5; }
       Fxr = clamp(Fxr, -muR * Nr, muR * Nr);
     }
-    // for the controller's rumble: how much of the rear tyres' grip the power asks for, and of the front tyres' grip the
-    // brakes ask for. 1 is right at the limit; above it the wheels would spin, or lock
-    if (c.isPlayer) {
-      c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
-      c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.68) / (0.85 * muF * Nf) : 0;
-    }
+    // how much of the rear tyres' grip the power asks for, and of the front tyres' grip the brakes ask for: 1 is right at
+    // the limit; above it the wheels would spin, or lock. (For the tyre wear, and the player's controller rumble)
+    c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
+    c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.68) / (0.85 * muF * Nf) : 0;
     const Fxf = -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
     const Df = Math.sqrt(Math.max(0, (muF * Nf) ** 2 - Fxf * Fxf));
@@ -2869,8 +2867,15 @@ function stepCar(c, dt) {
     const af = Math.atan2(vl + c.w * P.a, vden) - delta * sgn * Math.min(1, vabs / 4);
     const ar = Math.atan2(vl - c.w * P.b, vden);
     c.slipF = af; c.slipR = ar;
-    // tyre wear: with the distance driven, and up to four times faster while sliding (more again with the handbrake on)
-    if (raceWear) c.tyre += dt * vabs * WEAR_K * (1 + 3 * smooth(0.6, 1.4, Math.max(Math.abs(af) / PEAK_F, Math.abs(ar) / PEAK_R)) + (c.in.hb ? 2 : 0));
+    // tyre wear: with the distance driven, and faster the harder the tyres are worked past their grip: up to 4 times while
+    // sliding, 3 times with the wheels spinning, 3.5 times braking past the point where they would lock, more again with
+    // the handbrake. Driving help (traction control, and in effect ABS) halves the wheelspin part and cuts the lock-up part
+    // to 30%, since it holds the wheels back (and a keyboard can only brake fully)
+    if (raceWear) {
+      const slide = smooth(0.6, 1.4, Math.max(Math.abs(af) / PEAK_F, Math.abs(ar) / PEAK_R));
+      const spin = smooth(1, 1.8, c.spinR) * (c.assist ? 0.5 : 1), lock = smooth(1.05, 1.5, c.lockR) * (c.assist ? 0.3 : 1);
+      c.tyre += dt * vabs * WEAR_K * (1 + 3 * slide + 2 * spin + 2.5 * lock + (c.in.hb ? 2 : 0));
+    }
     const Fyf = -Df * Math.sin(P.CtF * Math.atan(P.Bf * af));
     const Fyr = -Dr * Math.sin(P.CtR * Math.atan(P.Br * ar));
     const cs = Math.cos(delta), sn = Math.sin(delta), fx = Fxf * cs - Fyf * sn, fy = Fxf * sn + Fyf * cs;
@@ -3378,7 +3383,8 @@ const fmt = (t) => { if (!isFinite(t)) return '–'; const m = Math.floor(t / 60
 const ranked = () => cars.slice().sort((a, b) => b.score - a.score);
 
 /* ============================== tyres, fuel and pit stops ==============================
-   Options: tyre wear (worn tyres grip less: 5% less at 40% worn, 15% at 80%, 22% when worn out, and worse past it) and
+   Options: tyre wear (worn tyres grip less: 5% less at 40% worn, 15% at 80%, 22% when worn out, and worse past it; they
+   wear faster when sliding, spinning the wheels or locking the brakes) and
    fuel (a full tank lasts about 13 minutes of racing; running dry leaves 15% of the power). A full tank and new tyres at
    the start. With either on, or damage, a car can stop in the pits. Asked for during a lap (B, the controller's d-pad
    down, or PIT on a phone), the stop happens as the car crosses the line: it leaves the track for 9 s (in and out of the
