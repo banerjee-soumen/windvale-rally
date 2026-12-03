@@ -113,6 +113,62 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 #resTable td{padding:9px 8px;border-bottom:1px solid rgba(247,240,220,.08);font-weight:700}
 #resTable tr.me td{color:var(--gold)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;border:1px solid rgba(0,0,0,.35);vertical-align:0}
+/* the main menu: the title and a Settings button along the top, a carousel of track cards (swipe, the arrows, or the
+   arrow keys), and under it a panel with the chosen track's story, the weather, the rivals and the start buttons. A dark
+   wash at the top and bottom keeps the words readable over the valley behind */
+.menu.overlay{display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(12,26,33,.62),rgba(12,26,33,.1) 32%,rgba(12,26,33,.16) 56%,rgba(12,26,33,.74))}
+.mwrap{margin:auto;width:100%;max-width:1040px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.mtop{width:100%;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.brand h1{font-size:clamp(32px,5.2vw,54px);text-shadow:0 3px 0 rgba(19,35,42,.5)}
+.brand .eyebrow{margin-bottom:4px;text-shadow:0 1px 2px rgba(19,35,42,.6)}
+.iconbtn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 16px;border-radius:999px;background:var(--glass);border:1px solid var(--gold-soft);font-weight:800;font-size:14px;color:var(--parch);flex:none}
+.iconbtn svg{width:18px;height:18px}
+.iconbtn:hover{background:rgba(15,30,37,.85)}
+.iconbtn:focus-visible,.carr:focus-visible{outline:2px solid var(--parch);outline-offset:2px}
+.carousel{position:relative;width:100%;--cw:min(320px,72vw)}
+.ctrack{position:relative;display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:14px calc(50% - var(--cw) / 2) 16px;box-sizing:border-box}
+.ctrack::-webkit-scrollbar{display:none}
+.tcard{all:unset;box-sizing:border-box;flex:0 0 var(--cw);scroll-snap-align:center;cursor:pointer;border-radius:16px;overflow:hidden;background:var(--glass-strong);border:2px solid rgba(236,200,116,.35);box-shadow:0 14px 40px rgba(5,14,20,.4);transform:scale(.86);filter:brightness(.6) saturate(.75);transition:transform .25s ease,filter .25s ease,box-shadow .25s ease,border-color .25s ease}
+.tcard:hover{filter:brightness(.8) saturate(.9)}
+.tcard.sel{transform:none;filter:none;border-color:var(--gold);box-shadow:0 18px 50px rgba(5,14,20,.5),0 0 0 4px rgba(236,200,116,.2)}
+.tcard:focus-visible{outline:2px solid var(--parch);outline-offset:3px}
+.art{position:relative;display:block;aspect-ratio:16/10}
+.art svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.art::after{content:'';position:absolute;inset:0;pointer-events:none}
+.wx-rain .art::after{background:repeating-linear-gradient(104deg,transparent 0 9px,rgba(225,238,255,.4) 9px 10px),linear-gradient(rgba(58,78,98,.42),rgba(58,78,98,.42))}
+.wx-snow .art::after{background:radial-gradient(circle,#fff 0 1.3px,transparent 1.8px) 0 0/16px 16px,radial-gradient(circle,rgba(255,255,255,.85) 0 1px,transparent 1.5px) 8px 9px/16px 16px,linear-gradient(rgba(236,244,255,.45),rgba(236,244,255,.45))}
+.tmap .ts{fill:none;stroke:rgba(19,35,42,.85);stroke-width:4.6;stroke-linejoin:round}
+.tmap .tl{fill:none;stroke:#f5ead0;stroke-width:2.3;stroke-linejoin:round}
+.tinfo{display:grid;gap:2px;padding:11px 16px 13px}
+.tname{font-family:var(--font-display);font-size:26px;line-height:1.1;color:var(--parch)}
+.tmeta{font-size:13px;font-weight:700;color:var(--muted)}
+.tbest{font-size:13px;font-weight:800;color:var(--gold);min-height:1.3em}
+.carr{all:unset;box-sizing:border-box;position:absolute;top:calc(14px + var(--cw) * .3125);transform:translateY(-50%);z-index:2;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;cursor:pointer;background:var(--glass-strong);border:1px solid var(--gold-soft);color:var(--gold);font-size:28px;line-height:1;font-weight:900;padding-bottom:3px}
+.carr:hover{background:rgba(13,27,34,.98)}
+.carr.prev{left:calc(50% - var(--cw) / 2 - 22px)}.carr.next{right:calc(50% - var(--cw) / 2 - 22px)}
+.cdots{display:flex;gap:8px;justify-content:center;margin-top:-4px}
+.cdots i{width:8px;height:8px;border-radius:50%;background:rgba(247,240,220,.38);transition:background .2s,transform .2s}
+.cdots i.on{background:var(--gold);transform:scale(1.25)}
+.mpanel{width:100%;max-width:600px;padding:16px 22px 18px;border-radius:16px;box-sizing:border-box;background:var(--glass-strong)}
+.mpanel .lede{margin:0 0 14px;font-size:14px;min-height:6.2em}
+.mpanel .opts{margin-bottom:16px}
+@media (max-width:640px){.mtop .iconbtn span{display:none}.mtop .iconbtn{padding:10px}.mpanel .actions>*{flex:1 1 100%;text-align:center}.mpanel{padding:14px 16px 16px}.mpanel .lede{font-size:13px;min-height:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
+@media (max-height:520px){.mpanel .lede{display:none}.carousel{--cw:min(250px,40vw)}.tinfo{padding:7px 12px 9px}.tname{font-size:20px}.brand h1{font-size:30px}}
+@media (max-height:800px) and (min-height:521px){.carousel{--cw:min(280px,72vw)}.mpanel .lede{min-height:4.7em}}
+/* short, wide screens (a phone held sideways): the track cards on the left, the race panel on the right */
+@media (max-height:520px) and (min-width:600px){
+  .mwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,330px);grid-template-areas:"top top" "car panel" "dots panel";column-gap:14px;row-gap:2px;align-items:center;max-width:none}
+  .mtop{grid-area:top}.carousel{grid-area:car;--cw:min(230px,32vw)}.cdots{grid-area:dots;margin:0}
+  .mpanel{grid-area:panel;padding:12px 14px 14px}.mpanel .opts{gap:8px;margin-bottom:12px}
+  .mpanel .optrow{justify-content:flex-start;gap:8px}.mpanel .seg.pills{justify-content:flex-start}.mpanel .seg.pills button{padding:4px 11px;font-size:13px}
+  .mpanel .cta{padding:9px 18px;font-size:15px}.mpanel .ghost{padding:8px 16px}
+}
+/* the settings popup */
+#settings{z-index:20;background:rgba(8,18,24,.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.sethead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.sethead .iconbtn{width:40px;height:40px;padding:0;font-size:16px}
+.sub{font-family:var(--font-display);font-weight:400;font-size:21px;margin:4px 0 10px;color:var(--parch)}
+#paInfo{margin-top:-4px}
 /* phone controls: one stick at the bottom middle, for one thumb (push up for gas, pull down to brake, push left or right
    to steer). It starts wherever the thumb lands in the lower part of the screen. Four small buttons sit along the top, or
    down the right edge under the map when the phone is upright */
@@ -149,7 +205,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .touchhelp{display:none;margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.5}
 @media (pointer:coarse){.keys{display:none}.touchhelp{display:block}}
 .touchonly{display:none}
-@media (pointer:coarse){.optrow.touchonly,.chk.touchonly{display:flex}}
+@media (pointer:coarse){.optrow.touchonly,.chk.touchonly{display:flex}.info.touchonly{display:block}}
 @media (max-width:640px){
   #hudTL{padding:8px 12px;min-width:0}
   #posNum{font-size:40px}#posSuf{font-size:17px}
@@ -214,20 +270,26 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
   <div class="tbar"><button type="button" class="tbtn" id="tReset" aria-label="Back to the track">↺</button><button type="button" class="tbtn" id="tCam" aria-label="Change camera">◉</button><button type="button" class="tbtn" id="tSound" aria-label="Sound on or off">♪</button><button type="button" class="tbtn" id="tPause" aria-label="Pause">II</button></div>
 </div>
 
-<div id="menu" class="overlay">
-  <div class="card">
-    <p class="eyebrow" id="menuEyebrow">Three laps · six cars</p>
-    <h1>Windvale Rally</h1>
-    <p class="lede" id="menuLede">Race five rivals over the hills, under the old stone arches and round the lake. The cars have weight and grip: brake before the corners, and expect a shove when you bump someone.</p>
+<div id="menu" class="overlay menu">
+  <div class="mwrap">
+  <div class="mtop">
+    <div class="brand"><p class="eyebrow">Six cars · four tracks</p><h1>Windvale Rally</h1></div>
+    <button type="button" id="setBtn" class="iconbtn" aria-haspopup="dialog" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M13.6 2l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.6 2.8-2 1.7a7 7 0 0 1 0 1.9l2 1.7-1.6 2.8-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.2l-.5-2.6a7 7 0 0 1-1.7-.9l-2.5.9-1.6-2.8 2-1.7a7 7 0 0 1 0-1.9l-2-1.7 1.6-2.8 2.5.9c.5-.4 1.1-.7 1.7-.9l.5-2.6zM12 8.6a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8z" transform="translate(0 1)"/></svg><span>Settings</span></button>
+  </div>
+  <div class="carousel">
+    <button type="button" class="carr prev" id="tkPrev" aria-label="Previous track">‹</button>
+    <div class="ctrack" id="ctrack" role="listbox" aria-label="Track">
+      <button type="button" class="tcard sel" role="option" aria-selected="true" data-id="windvale" aria-label="Windvale Rally: Gravel course · 2.1 km · 3 laps"><span class="art" aria-hidden="true"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ccbef"/><stop offset="1" stop-color="#e8f5dc"/></linearGradient></defs><rect width="160" height="100" fill="url(#skR)"/><circle cx="132" cy="20" r="9" fill="#fff6cf"/><path d="M0 60C24 46 46 50 70 57S122 44 160 55V100H0Z" fill="#a9d68c"/><path d="M0 72C30 62 60 68 92 73S140 64 160 69V100H0Z" fill="#82c06a"/><path d="M14 72v-9a7 7 0 0 1 14 0v9h-3v-8a4 4 0 0 0-8 0v8z" fill="#c9b99a"/><ellipse cx="118" cy="86" rx="30" ry="6" fill="#6fcad4"/><path d="M0 90C40 84 96 93 160 88V100H0Z" fill="#64a957"/><g class="tmap"><path class="ts" d="M79.2 11.5L99.7 9.7L106.2 10.6L112.5 12.2L117.4 14.6L120.8 17.6L123.8 22.5L125.4 27.8L125.6 30.9L124.9 34.6L123.4 38.4L121.2 41.9L119.4 44L117.7 45.1L109.7 47.2L107 48.6L103.5 53.7L102.6 56.7L102.3 59L103 61.7L104.7 64.7L107.1 67.6L110.2 70.3L113.3 71.7L121.4 73.4L124.3 75.2L126 78.1L127.3 82L127.6 85.4L126.9 87.7L124.9 89.5L121.7 90.9L117.4 91.9L113.9 91.9L106.6 90.2L90.1 84.3L83.7 81.9L78.6 81.1L74.5 81.7L65.4 84.9L61.7 85.7L53.8 85.7L47 84.7L42.2 82.8L37.7 79.1L34.1 74.1L32.5 69.2L32.4 65.8L33 61.7L34.1 58.1L35.7 55L38.2 52.8L46.6 48.9L48 47.4L48.5 45.8L47.4 40.7L43.3 32.8L36 25.6L34.4 23L34.3 20.6L34.9 17.9L38 12.2L40 10.3L42.1 9.1L48.8 8L61.5 8.6Z"/><path class="tl" d="M79.2 11.5L99.7 9.7L106.2 10.6L112.5 12.2L117.4 14.6L120.8 17.6L123.8 22.5L125.4 27.8L125.6 30.9L124.9 34.6L123.4 38.4L121.2 41.9L119.4 44L117.7 45.1L109.7 47.2L107 48.6L103.5 53.7L102.6 56.7L102.3 59L103 61.7L104.7 64.7L107.1 67.6L110.2 70.3L113.3 71.7L121.4 73.4L124.3 75.2L126 78.1L127.3 82L127.6 85.4L126.9 87.7L124.9 89.5L121.7 90.9L117.4 91.9L113.9 91.9L106.6 90.2L90.1 84.3L83.7 81.9L78.6 81.1L74.5 81.7L65.4 84.9L61.7 85.7L53.8 85.7L47 84.7L42.2 82.8L37.7 79.1L34.1 74.1L32.5 69.2L32.4 65.8L33 61.7L34.1 58.1L35.7 55L38.2 52.8L46.6 48.9L48 47.4L48.5 45.8L47.4 40.7L43.3 32.8L36 25.6L34.4 23L34.3 20.6L34.9 17.9L38 12.2L40 10.3L42.1 9.1L48.8 8L61.5 8.6Z"/><rect x="-1" y="-3.4" width="2" height="6.8" fill="#ecc874" stroke="#13232a" stroke-width=".6" transform="translate(79.2 11.5) rotate(2)"/></g></svg></span><span class="tinfo"><span class="tname">Windvale Rally</span><span class="tmeta">Gravel course · 2.1 km · 3 laps</span><span class="tbest"></span></span></button>
+      <button type="button" class="tcard" role="option" aria-selected="false" data-id="ardenwood" aria-label="Spa: Tarmac circuit · 3.4 km · 2 laps"><span class="art" aria-hidden="true"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9dd0ea"/><stop offset="1" stop-color="#dff1e5"/></linearGradient></defs><rect width="160" height="100" fill="url(#skS)"/><path d="M0 54C28 40 58 46 90 50S140 36 160 44V100H0Z" fill="#79a97c"/><path d="M1.4 41.5L5.5 51.2H-2.7ZM7.6 45.9L11.1 54.3H4.1ZM14.8 47.1L17.7 54.1H11.9ZM23.7 43.4L26.7 50.6H20.7ZM30.9 49.3L34.0 56.6H27.9ZM37.3 44.0L42.0 55.0H32.7ZM46.2 42.0L50.8 53.2H41.5ZM51.1 48.8L54.5 56.9H47.7ZM58.8 42.8L62.2 50.9H55.4ZM69.0 42.1L73.0 51.4H65.1ZM75.5 43.8L79.4 53.0H71.6ZM80.3 42.8L83.5 50.5H77.0ZM90.2 45.3L93.7 53.4H86.8ZM97.1 45.5L100.5 53.6H93.7ZM105.3 47.7L108.6 55.6H102.0ZM111.6 43.5L116.1 54.2H107.1ZM119.5 41.1L124.2 52.3H114.9ZM124.2 43.2L128.4 53.3H119.9ZM131.6 47.0L134.5 53.9H128.7ZM141.1 46.8L145.0 56.1H137.2ZM149.3 42.6L153.4 52.5H145.1ZM155.3 45.8L159.0 54.6H151.6Z" fill="#5d8f63"/><path d="M0 70C40 60 82 67 160 61V100H0Z" fill="#457f52"/><path d="M4.5 60.7L9.9 73.6H-0.9ZM12.4 52.2L18.4 66.5H6.4ZM21.2 58.9L27.6 73.9H14.9ZM28.2 55.0L34.1 69.1H22.3ZM35.7 58.9L40.2 69.7H31.1ZM45.1 51.7L51.3 66.5H38.9ZM54.0 55.7L59.2 68.0H48.9ZM66.9 54.0L72.2 66.6H61.5ZM74.0 58.0L80.4 73.1H67.7ZM84.6 55.8L89.8 68.2H79.4ZM90.8 57.1L97.5 73.1H84.1ZM98.6 56.2L103.3 67.4H93.9ZM107.9 56.3L113.6 69.9H102.2ZM117.0 53.6L122.2 66.0H111.7ZM126.4 54.6L133.1 70.5H119.7ZM137.0 56.4L142.8 70.1H131.2ZM145.8 50.8L152.4 66.4H139.3ZM155.3 58.1L161.5 73.0H149.0Z" fill="#2f603e"/><path d="M0 88C50 81 110 90 160 84V100H0Z" fill="#5b9a53"/><g class="tmap"><path class="ts" d="M70.2 21.6L63 10L62.9 8.9L63.7 8.1L64.8 8.2L69.4 10.4L73.4 13.1L82.9 23.2L86.7 26L88.9 31.8L96.2 42.9L106.3 74.1L104.1 77.5L105.1 82.2L104.7 83.9L93.8 92L91.8 91.3L91.5 89.3L92.4 88.1L96.5 85.3L97.2 83.9L94.7 76.1L92.3 65.6L91.5 63.8L89.1 62.2L84.9 62.1L82.7 63.1L80.9 65L76 78.1L74.7 79.8L73 80.3L69.4 79L67.5 79.4L66.3 80.6L62.4 87.3L61.1 88.2L59.6 88L56 85.7L54.1 83.7L53.7 82.1L53.9 80.4L55.2 77L56.7 74.6L61.6 69.3L70.2 64.2L72.5 62.2L74.5 59.2L77.3 52.5L77.3 49.5L73.5 40.1L72.5 36.2L71.8 30L73.5 28.1L73.6 27.1Z"/><path class="tl" d="M70.2 21.6L63 10L62.9 8.9L63.7 8.1L64.8 8.2L69.4 10.4L73.4 13.1L82.9 23.2L86.7 26L88.9 31.8L96.2 42.9L106.3 74.1L104.1 77.5L105.1 82.2L104.7 83.9L93.8 92L91.8 91.3L91.5 89.3L92.4 88.1L96.5 85.3L97.2 83.9L94.7 76.1L92.3 65.6L91.5 63.8L89.1 62.2L84.9 62.1L82.7 63.1L80.9 65L76 78.1L74.7 79.8L73 80.3L69.4 79L67.5 79.4L66.3 80.6L62.4 87.3L61.1 88.2L59.6 88L56 85.7L54.1 83.7L53.7 82.1L53.9 80.4L55.2 77L56.7 74.6L61.6 69.3L70.2 64.2L72.5 62.2L74.5 59.2L77.3 52.5L77.3 49.5L73.5 40.1L72.5 36.2L71.8 30L73.5 28.1L73.6 27.1Z"/><rect x="-1" y="-3.4" width="2" height="6.8" fill="#ecc874" stroke="#13232a" stroke-width=".6" transform="translate(70.2 21.6) rotate(-122)"/></g></svg></span><span class="tinfo"><span class="tname">Spa</span><span class="tmeta">Tarmac circuit · 3.4 km · 2 laps</span><span class="tbest"></span></span></button>
+      <button type="button" class="tcard" role="option" aria-selected="false" data-id="kaiserstadt" aria-label="Vienna: Street circuit · 3.4 km · 2 laps"><span class="art" aria-hidden="true"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4c98f"/><stop offset="1" stop-color="#fbeed2"/></linearGradient></defs><rect width="160" height="100" fill="url(#skV)"/><path d="M0 56C36 44 78 51 112 48S150 42 160 46V100H0Z" fill="#b2c983"/><circle cx="138" cy="58" r="13" fill="none" stroke="#b08661" stroke-width="1.6"/><path d="M138 45v26M125 58h26M129 49l18 18M147 49l-18 18" stroke="#b08661" stroke-width=".8"/><path d="M0 100V70h8v-5h7v8h6v-12l5-4 5 4v12h7v-7h9v-6h4V44l4-20 4 20v16h5v13h8v-9a8 8 0 0 1 16 0v9h6v-6h9v8h7v-11h8v9h9v-6h12V100Z" fill="#b98a62"/><path d="M0 100V82h20v-4h18v5h26v-3h30v4h22v-5h20v6h24V100Z" fill="#94694a"/><g class="tmap"><path class="ts" d="M67.9 58.2L68.3 70.4L67.4 90L66 91.1L54 92L53 91.4L52.6 90.5L53.1 82.3L52.6 81.1L51.5 80.7L40.7 80.2L39.8 79.8L39.2 78.7L38.9 68.6L40.2 67.6L48.9 66.8L49.4 65.8L50 60.8L49.6 59.1L48.7 58L47.4 57.5L34.8 56.7L33.5 55.4L32.9 36.2L33.7 33.7L35 32.5L51.8 21.8L58.6 20.3L77.2 16.8L91.2 8.6L93.5 8L110.6 9.9L126.2 16.1L127 17.2L126.8 18.3L117.8 28.4L116.7 30.5L116.6 33.5L119.2 41.4L118.7 44.4L117.5 45.9L109.9 52L107.5 53.1L104.9 53.2L87 48.7L69.2 48.9L68.1 49.4L67.6 50.4Z"/><path class="tl" d="M67.9 58.2L68.3 70.4L67.4 90L66 91.1L54 92L53 91.4L52.6 90.5L53.1 82.3L52.6 81.1L51.5 80.7L40.7 80.2L39.8 79.8L39.2 78.7L38.9 68.6L40.2 67.6L48.9 66.8L49.4 65.8L50 60.8L49.6 59.1L48.7 58L47.4 57.5L34.8 56.7L33.5 55.4L32.9 36.2L33.7 33.7L35 32.5L51.8 21.8L58.6 20.3L77.2 16.8L91.2 8.6L93.5 8L110.6 9.9L126.2 16.1L127 17.2L126.8 18.3L117.8 28.4L116.7 30.5L116.6 33.5L119.2 41.4L118.7 44.4L117.5 45.9L109.9 52L107.5 53.1L104.9 53.2L87 48.7L69.2 48.9L68.1 49.4L67.6 50.4Z"/><rect x="-1" y="-3.4" width="2" height="6.8" fill="#ecc874" stroke="#13232a" stroke-width=".6" transform="translate(67.9 58.2) rotate(88)"/></g></svg></span><span class="tinfo"><span class="tname">Vienna</span><span class="tmeta">Street circuit · 3.4 km · 2 laps</span><span class="tbest"></span></span></button>
+      <button type="button" class="tcard" role="option" aria-selected="false" data-id="alpine" aria-label="Alpine Pass: Mountain pass · 3.5 km · 2 laps"><span class="art" aria-hidden="true"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c5aa6"/><stop offset=".55" stop-color="#f08a6c"/><stop offset="1" stop-color="#fac98b"/></linearGradient></defs><rect width="160" height="100" fill="url(#skA)"/><circle cx="118" cy="62" r="11" fill="#ffe0a6"/><path d="M0 70L22 34 34 47 52 18 72 51 88 35 108 62 126 28 146 53 160 43V100H0Z" fill="#7b679b"/><path d="M22 34l5 8-4-1-3 3-2-4zM52 18l7 11-5-2-3 4-3-3-3 2zM88 35l5 7-4-1-2 3-3-3zM126 28l7 10-5-2-3 3-2-3-4 1z" fill="#fbf2ff"/><path d="M0 80C30 72 64 78 100 74S146 70 160 72V100H0Z" fill="#4a4f6e"/><path d="M1.9 70.4L5.9 80.0H-2.2ZM11.0 67.2L15.0 76.6H7.1ZM17.0 66.6L21.6 77.6H12.4ZM24.3 66.1L28.4 76.0H20.1ZM32.5 70.5L36.3 79.6H28.6ZM44.2 72.2L48.4 82.1H40.0ZM49.2 68.3L53.9 79.5H44.5ZM56.6 69.5L62.9 84.5H50.3ZM66.2 71.3L70.2 80.8H62.2ZM72.5 68.8L76.9 79.4H68.0ZM84.0 68.5L87.8 77.6H80.1ZM92.6 71.4L96.7 81.3H88.4ZM98.6 64.1L103.7 76.3H93.5ZM108.7 71.5L114.2 84.6H103.2ZM113.3 69.7L117.5 79.7H109.1ZM123.7 67.7L129.4 81.3H118.0ZM129.6 64.4L135.4 78.2H123.8ZM140.7 70.7L146.5 84.5H134.9ZM147.9 73.0L152.3 83.4H143.6ZM154.5 70.4L158.3 79.6H150.6Z" fill="#2c3f48"/><path d="M0 92C46 86 110 95 160 89V100H0Z" fill="#33464c"/><g class="tmap"><path class="ts" d="M94.4 88.9L71.4 88.9L69.5 88.6L67.9 87.5L66.7 85.6L66 78.3L64.7 76.8L63.2 76.2L39.9 77.5L15 75.8L13.5 75.3L12.2 73.4L12.1 69.2L12.9 67.5L14.5 66.5L33.6 65.4L51.3 66.8L53.1 66.1L54.1 64.5L54 60L53.1 58.7L51.6 58.1L31.5 57.5L13.1 58.3L11.1 57.4L10 55.5L10.1 51.9L11 50.2L12.7 49.3L53.1 48.7L54.4 48.4L55.7 47.5L56.3 46L56.3 42.1L55.7 40.7L54.1 39.6L35.7 38.5L25 39.2L16 40L13.9 39.1L13 37.4L13 33.5L13.9 31.9L15.6 31L46.6 28.5L79.3 30.2L81.8 29.7L84.2 28L85.6 25.5L85.9 15.8L86.3 13.9L87.7 12.1L89.7 11.2L119.9 11.2L139.3 18.9L140.9 20.5L142.1 22.4L142.6 24.6L142.5 27.1L141.1 30.3L135 36.9L134 39.7L134.1 42.5L135 44.9L136.4 46.7L147 54.6L148.7 56.5L149.7 58.8L150 61.1L149.6 63.3L148.7 65.3L137.4 77.7L116.3 88.3L113.5 88.9Z"/><path class="tl" d="M94.4 88.9L71.4 88.9L69.5 88.6L67.9 87.5L66.7 85.6L66 78.3L64.7 76.8L63.2 76.2L39.9 77.5L15 75.8L13.5 75.3L12.2 73.4L12.1 69.2L12.9 67.5L14.5 66.5L33.6 65.4L51.3 66.8L53.1 66.1L54.1 64.5L54 60L53.1 58.7L51.6 58.1L31.5 57.5L13.1 58.3L11.1 57.4L10 55.5L10.1 51.9L11 50.2L12.7 49.3L53.1 48.7L54.4 48.4L55.7 47.5L56.3 46L56.3 42.1L55.7 40.7L54.1 39.6L35.7 38.5L25 39.2L16 40L13.9 39.1L13 37.4L13 33.5L13.9 31.9L15.6 31L46.6 28.5L79.3 30.2L81.8 29.7L84.2 28L85.6 25.5L85.9 15.8L86.3 13.9L87.7 12.1L89.7 11.2L119.9 11.2L139.3 18.9L140.9 20.5L142.1 22.4L142.6 24.6L142.5 27.1L141.1 30.3L135 36.9L134 39.7L134.1 42.5L135 44.9L136.4 46.7L147 54.6L148.7 56.5L149.7 58.8L150 61.1L149.6 63.3L148.7 65.3L137.4 77.7L116.3 88.3L113.5 88.9Z"/><rect x="-1" y="-3.4" width="2" height="6.8" fill="#ecc874" stroke="#13232a" stroke-width=".6" transform="translate(94.4 88.9) rotate(180)"/></g></svg></span><span class="tinfo"><span class="tname">Alpine Pass</span><span class="tmeta">Mountain pass · 3.5 km · 2 laps</span><span class="tbest"></span></span></button>
+    </div>
+    <button type="button" class="carr next" id="tkNext" aria-label="Next track">›</button>
+  </div>
+  <div class="cdots" id="cdots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+  <div class="mpanel panel">
+    <p class="lede" id="menuLede"></p>
     <div class="opts">
-      <div class="optrow"><span class="optlbl">Track</span>
-        <div class="seg pills" role="radiogroup" aria-label="Track">
-          <button type="button" role="radio" id="tk-windvale" aria-checked="true">Rally</button>
-          <button type="button" role="radio" id="tk-ardenwood" aria-checked="false">Spa</button>
-          <button type="button" role="radio" id="tk-kaiserstadt" aria-checked="false">Vienna</button>
-          <button type="button" role="radio" id="tk-alpine" aria-checked="false">Alps</button>
-        </div>
-      </div>
       <div class="optrow"><span class="optlbl">Weather</span>
         <div class="seg pills" role="radiogroup" aria-label="Weather">
           <button type="button" role="radio" id="wx-clear" aria-checked="true">Clear</button>
@@ -243,20 +305,45 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
           <button type="button" role="radio" id="d3" aria-checked="false">Elite</button>
         </div>
       </div>
+    </div>
+    <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
+  </div>
+  </div>
+</div>
+<script>
+/* before the game code runs (it takes a moment to build the world): show the track and weather the page was opened with */
+(function () {
+  var q = new URLSearchParams(location.search), t = q.get('track') || '', w = q.get('weather') || 'clear';
+  var ids = { rally: 'windvale', spa: 'ardenwood', vienna: 'kaiserstadt', alps: 'alpine' }, id = ids[t] || t;
+  var ct = document.getElementById('ctrack'), el = ct.querySelector('[data-id="' + id + '"]') || ct.firstElementChild, dots = document.querySelectorAll('#cdots i');
+  ct.querySelectorAll('.tcard').forEach(function (c, k) { var on = c === el; c.classList.toggle('sel', on); c.setAttribute('aria-selected', String(on)); dots[k].classList.toggle('on', on); });
+  if (w === 'rain' || w === 'snow') ct.classList.add('wx-' + w);
+  ct.scrollLeft = el.offsetLeft - (ct.clientWidth - el.offsetWidth) / 2;
+  if (q.get('go') || q.get('friends')) document.getElementById('startBtn').textContent = 'Loading ' + el.querySelector('.tname').textContent + '…';
+})();
+</script>
+
+<div id="settings" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
+  <div class="card">
+    <div class="sethead"><h2 id="setTitle">Settings</h2><button type="button" id="setClose" class="iconbtn" aria-label="Close the settings">✕</button></div>
+    <div class="opts">
       <div class="optrow touchonly"><span class="optlbl">Assists</span>
         <div class="seg pills" role="radiogroup" aria-label="Driving assists on a phone">
           <button type="button" role="radio" id="pa-full" aria-checked="true">Full</button>
-          <button type="button" role="radio" id="pa-steer" aria-checked="false">Steering only</button>
+          <button type="button" role="radio" id="pa-steer" aria-checked="false">Steering</button>
+          <button type="button" role="radio" id="pa-pedals" aria-checked="false">Gas &amp; brakes</button>
           <button type="button" role="radio" id="pa-off" aria-checked="false">Off</button>
         </div>
       </div>
+      <p class="info touchonly" id="paInfo"></p>
       <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
       <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
       <label class="chk"><input type="checkbox" id="fpsOn" role="switch"><span>Frames per second<small>Shows in the race panel how many pictures a second the game draws: 60 is smooth, below 30 feels jerky.</small></span></label>
       <label class="chk"><input type="checkbox" id="rline" role="switch"><span>Racing line<small>Shows the fastest line on the road ahead. Green: your speed is fine. Yellow: you'll need to brake soon. Red: you're too fast, brake now.</small></span></label>
       <label class="chk touchonly"><input type="checkbox" id="tiltOn" role="switch"><span>Tilt to steer<small>Turn the phone like a steering wheel, instead of pushing the stick sideways.</small></span></label>
     </div>
-    <p class="touchhelp">Drive with one thumb, using the stick at the bottom middle: push up for gas, pull down to brake (and to reverse once stopped), and push left or right to steer. The stick starts wherever your thumb lands near the bottom. With Full assists the game keeps the steering within the tyres' grip, catches slides, and brakes for corners. Steering only leaves the braking to you, and Off leaves you everything. The small buttons put you back on the track, change the camera, turn the sound on or off, and pause.</p>
+    <h3 class="sub">Controls</h3>
+    <p class="touchhelp">Drive with one thumb, using the stick at the bottom middle: push up for gas, pull down to brake (and to reverse once stopped), and push left or right to steer. The stick starts wherever your thumb lands near the bottom. The small buttons put you back on the track, change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
       <dt><kbd>S</kbd>, <kbd>↓</kbd> or <kbd>Space</kbd></dt><dd>Brake, then reverse when stopped</dd>
@@ -265,8 +352,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <dt><kbd>R</kbd></dt><dd>Put the car back on the track</dd>
       <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>L</kbd> · <kbd>F</kbd></dt><dd>Camera · sound · pause · racing line · frames per second</dd>
     </dl>
-    <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
-    <p class="best" id="bestMenu">A game controller works too: left stick to steer, triggers for gas and brake.</p>
+    <p class="best">A game controller works too: left stick to steer, triggers for gas and brake.</p>
+    <div class="actions"><button type="button" id="setDone" class="cta">Done</button></div>
   </div>
 </div>
 
@@ -275,7 +362,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <p class="eyebrow">Race over</p>
     <h2 id="resTitle">You finished</h2>
     <table id="resTable"><thead><tr><th>Place</th><th>Driver</th><th>Race time</th><th>Best lap</th></tr></thead><tbody id="resBody"></tbody></table>
-    <div class="actions"><button type="button" id="againBtn" class="cta">Race again</button><button type="button" id="menuBtn" class="ghost">Change settings</button></div>
+    <div class="actions"><button type="button" id="againBtn" class="cta">Race again</button><button type="button" id="menuBtn" class="ghost">Back to menu</button></div>
   </div>
 </div>
 
@@ -425,7 +512,8 @@ const TRACK = TRACKS[TRACK_KEY];
 // the weather, picked in the menu (the page reloads with ?weather=rain or ?weather=snow, kept in links sent to friends)
 const WEATHERS = ['clear', 'rain', 'snow'], WEATHER_Q = new URLSearchParams(location.search).get('weather');
 const WEATHER = WEATHERS.includes(WEATHER_Q) ? WEATHER_Q : 'clear', WET = WEATHER === 'rain', SNOWING = WEATHER === 'snow';
-const BEST_KEY = (TRACK.id === 'windvale' ? 'windvale.best' : `windvale.best.${TRACK.id}`) + (WEATHER === 'clear' ? '' : `.${WEATHER}`);
+const bestKey = (id, wx) => (id === 'windvale' ? 'windvale.best' : `windvale.best.${id}`) + (wx === 'clear' ? '' : `.${wx}`); // the best lap on a track, in a weather
+const BEST_KEY = bestKey(TRACK.id, WEATHER);
 // On the street circuit, worn town tarmac grips a little less than a race track, and wet-looking cobbles less again.
 // The mountain road grips like the town streets; its verges are grass, but up near the top they are snow (muSnow)
 const SURF = TRACK.alpine
@@ -2901,7 +2989,7 @@ function playerTarget(c, dt) {
     thr = Math.max(thr, pad.thr); brk = Math.max(brk, pad.brk); hb = hb || pad.hb;
   }
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, vl = c.vx * cy - c.vz * sy, vabs = Math.abs(vf);
-  // brake assist (a phone, Full assists): brakes for a corner a little before the racing line would turn red, easing off the gas
+  // brake assist (a phone, Full or Gas & brakes assists): brakes for a corner a little before the racing line would turn red, easing off the gas
   if (c.brakeAssist && !c.reverse && vf > 8) { const ab = brakeHelp(c, vf); if (ab > 0) { brk = Math.max(brk, ab); thr *= 1 - Math.min(1, ab * 2); } }
   // (on a phone, letting go of the gas eases off over about a third of a second: a sudden lift mid-corner throws the weight
   // forward and the back steps out)
@@ -3080,7 +3168,7 @@ function aiTarget(c, dt) {
 
 /* ============================== race flow ============================== */
 let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder = [], resultsT = 0;
-let phoneAssist = 'full', tiltOn = false; // a phone's assists ('full', 'steer' or 'off') and tilt steering
+let phoneAssist = 'full', tiltOn = false; // a phone's assists ('full', 'steer', 'pedals' for gas and brakes, or 'off') and tilt steering
 let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
@@ -3124,9 +3212,10 @@ function resetRace() {
     c.skillNow = c.skill;
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
-    // played on a phone with assists: gentler lift-off and an anti-spin helper (see playerTarget and stepCar), the steering
-    // assist, and with Full assists the brake assist
-    c.steady = c.steerAssist = c.isPlayer && coarse && phoneAssist !== 'off'; c.brakeAssist = c.isPlayer && coarse && phoneAssist === 'full';
+    // played on a phone: the steering assist comes with a gentler lift-off and an anti-spin helper (see playerTarget and
+    // stepCar); the brake assist is the other half ("gas and brakes")
+    c.steady = c.steerAssist = c.isPlayer && coarse && (phoneAssist === 'full' || phoneAssist === 'steer');
+    c.brakeAssist = c.isPlayer && coarse && (phoneAssist === 'full' || phoneAssist === 'pedals');
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
@@ -3332,6 +3421,8 @@ function requestReset() { if ((state === 'race') && resetCool <= 0 && !player.au
 function cycleCam() { camState.mode = (camState.mode + 1) % 3; showMsg(['Close camera', 'Far camera', 'Driver view'][camState.mode], 0.9); }
 addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return; // typing a name
+  if (!$('settings').hidden) { if (e.code === 'Escape') closeSettings(); return; }
+  if (state === 'menu' && !$('menu').hidden && (e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !e.repeat) stepCard(e.code === 'ArrowLeft' ? -1 : 1);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
@@ -3341,10 +3432,11 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   else if (e.code === 'KeyF') { fpsOn = !fpsOn; $('fpsOn').checked = fpsOn; showFps(); saveSettings(); showMsg(fpsOn ? 'Frame counter on' : 'Frame counter off', 0.9); }
   else if (e.code === 'KeyL') { lineOn = !lineOn; $('rline').checked = lineOn; saveSettings(); showMsg(lineOn ? 'Racing line on' : 'Racing line off', 0.9); }
-  else if (e.code === 'Enter' && state === 'menu' && !$('startBtn').disabled) startRace();
+  else if (e.code === 'Enter' && state === 'menu' && !$('menu').hidden && !(e.target instanceof HTMLButtonElement)) goRace(false);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (SFX.ctx?.state === 'suspended' && state !== 'paused') SFX.ctx.resume(); }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !mp?.inRace && (state === 'race' || state === 'countdown')) togglePause(true); });
 const coarse = matchMedia('(pointer: coarse)').matches;
 // the stick: it starts where the thumb lands in its zone (the lower part of the screen), so a thumb a little off the ring
@@ -3410,8 +3502,12 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-const PA = ['full', 'steer', 'off'];
-function setPhoneAssist(v) { phoneAssist = PA.includes(v) ? v : 'full'; for (const k of PA) $('pa-' + k).setAttribute('aria-checked', String(k === phoneAssist)); }
+const PA = ['full', 'steer', 'pedals', 'off'], PA_INFO = {
+  full: "The game keeps the steering within the tyres' grip, catches slides, and brakes for corners. It plays safe, so it costs a little time.",
+  steer: "The game keeps the steering within the tyres' grip and catches slides. You do the gas and the brakes.",
+  pedals: 'The game brakes for corners and eases off the gas meanwhile. You steer.',
+  off: 'No help: you do it all.' };
+function setPhoneAssist(v) { phoneAssist = PA.includes(v) ? v : 'full'; for (const k of PA) $('pa-' + k).setAttribute('aria-checked', String(k === phoneAssist)); setText('paInfo', PA_INFO[phoneAssist]); }
 PA.forEach((k) => $('pa-' + k).addEventListener('click', () => setPhoneAssist(k)));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
 function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, passist: phoneAssist, tilt: tiltOn }); }
@@ -3432,7 +3528,7 @@ function loadSettings() {
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
   for (const id of ['hud', 'touch', 'results', 'pause', 'lobby']) $(id).hidden = true;
-  $('menu').hidden = false; updateMenuBest();
+  $('menu').hidden = false; setWeatherSel(WEATHER); selectCard(TRACK.id, false);
 }
 let pausedFrom = null;
 function setPauseText(multi) {
@@ -3451,7 +3547,8 @@ function togglePause(forceOn) {
   if (state === 'paused' && !forceOn) { state = pausedFrom; $('pause').hidden = true; SFX.ctx?.resume(); keys.clear(); return; }
   if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); }
 }
-function updateMenuBest() { $('bestMenu').textContent = bestEver != null ? `Your best lap: ${fmt(bestEver)}. A game controller works too.` : 'A game controller works too: left stick to steer, triggers for gas and brake.'; }
+// each track card shows your best lap there in the weather picked
+function updateMenuBest() { cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather), null); e.querySelector('.tbest').textContent = t != null ? `Your best lap: ${fmt(t)}` : 'No best lap yet'; }); }
 function showResults() {
   const order = ranked(), place = order.indexOf(player) + 1;
   setText('resTitle', place === 1 ? 'You won the rally' : `You finished ${place}${suffix(place)}`);
@@ -3465,25 +3562,62 @@ function showResults() {
   const again = $('againBtn');
   if (mp?.role === 'guest') { again.disabled = true; setText('againBtn', `Waiting for ${hostName(true)}…`); setText('menuBtn', 'Leave'); }
   else if (mp) { again.disabled = !mp.guests.some((g) => g.hello); setText('againBtn', 'Race again'); setText('menuBtn', 'Back to the lobby'); }
-  else { again.disabled = false; setText('againBtn', 'Race again'); setText('menuBtn', 'Change settings'); }
+  else { again.disabled = false; setText('againBtn', 'Race again'); setText('menuBtn', 'Back to menu'); }
 }
 const backOut = () => { if (!mp) toMenu(); else if (mp.role === 'host') hostToLobby(); else leaveFriend(); };
-// picking another track builds its world: the page reloads with ?track=spa or ?track=vienna (kept in links sent to friends)
-for (const id of Object.keys(TRACKS)) $('tk-' + id).addEventListener('click', () => {
-  if (id === TRACK.id || mp) return;
-  const q = new URLSearchParams(location.search); if (id === 'windvale') q.delete('track'); else q.set('track', TRACKS[id].url);
-  const qs = q.toString(); $('startBtn').disabled = true; $('startBtn').textContent = 'Building the track…';
-  location.href = location.pathname + (qs ? `?${qs}` : '');
+// the track carousel. Browsing and picking the weather change nothing until the race starts: each page load builds one
+// track's world, so starting on another track (or in other weather) reloads the page with ?track=spa&weather=rain and a
+// note (go, or friends) to carry on once it's built. Links sent to friends keep the track and weather
+const ctrack = $('ctrack'), cardEls = [...ctrack.querySelectorAll('.tcard')], cardIds = cardEls.map((e) => e.dataset.id);
+let selTrack = TRACK.id, selWeather = WEATHER, jumpUntil = 0, scrollRaf = 0;
+function setSel(id) {
+  selTrack = id;
+  cardEls.forEach((e, k) => { const on = e.dataset.id === id; e.classList.toggle('sel', on); e.setAttribute('aria-selected', String(on)); $('cdots').children[k].classList.toggle('on', on); });
+  setText('menuLede', TRACKS[id].lede);
+}
+function selectCard(id, smooth = true) {
+  const el = cardEls[cardIds.indexOf(id)]; if (!el) return;
+  setSel(id); jumpUntil = performance.now() + (smooth ? 700 : 0);
+  ctrack.scrollTo({ left: el.offsetLeft - (ctrack.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
+}
+const stepCard = (d) => selectCard(cardIds[clamp(cardIds.indexOf(selTrack) + d, 0, cardIds.length - 1)]);
+ctrack.addEventListener('scroll', () => {
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0; if (performance.now() < jumpUntil) return;
+    const mid = ctrack.scrollLeft + ctrack.clientWidth / 2; let best = null, bd = 1e9;
+    for (const e of cardEls) { const dd = Math.abs(e.offsetLeft + e.offsetWidth / 2 - mid); if (dd < bd) { bd = dd; best = e; } }
+    if (best && best.dataset.id !== selTrack) setSel(best.dataset.id);
+  });
 });
-// picking the weather rebuilds the world too: the page reloads with ?weather=rain or ?weather=snow
-for (const w of WEATHERS) $('wx-' + w).addEventListener('click', () => {
-  if (w === WEATHER || mp) return;
-  const q = new URLSearchParams(location.search); if (w === 'clear') q.delete('weather'); else q.set('weather', w);
-  const qs = q.toString(); $('startBtn').disabled = true; $('startBtn').textContent = 'Changing the weather…';
-  location.href = location.pathname + (qs ? `?${qs}` : '');
-});
-$('startBtn').addEventListener('click', startRace);
-$('friendBtn').addEventListener('click', hostRace);
+cardEls.forEach((e) => e.addEventListener('click', () => selectCard(e.dataset.id)));
+$('tkPrev').addEventListener('click', () => stepCard(-1)); $('tkNext').addEventListener('click', () => stepCard(1));
+function setWeatherSel(w) {
+  selWeather = w; for (const k of WEATHERS) $('wx-' + k).setAttribute('aria-checked', String(k === w));
+  ctrack.classList.toggle('wx-rain', w === 'rain'); ctrack.classList.toggle('wx-snow', w === 'snow'); updateMenuBest();
+}
+for (const w of WEATHERS) $('wx-' + w).addEventListener('click', () => setWeatherSel(w));
+function pageFor(id, wx, note) {
+  const q = new URLSearchParams(location.search); q.delete('go'); q.delete('friends');
+  if (id === 'windvale') q.delete('track'); else q.set('track', TRACKS[id].url);
+  if (wx === 'clear') q.delete('weather'); else q.set('weather', wx);
+  if (note) q.set(note, '1');
+  const qs = q.toString(); return location.pathname + (qs ? `?${qs}` : '');
+}
+function goRace(friends) {
+  if (mp || $('startBtn').disabled) return;
+  if (selTrack === TRACK.id && selWeather === WEATHER) { if (friends) hostRace(); else startRace(); return; }
+  saveSettings(); $('startBtn').disabled = $('friendBtn').disabled = true;
+  setText('startBtn', `Loading ${cardEls[cardIds.indexOf(selTrack)].querySelector('.tname').textContent}…`);
+  location.href = pageFor(selTrack, selWeather, friends ? 'friends' : 'go');
+}
+// the settings popup
+function openSettings() { $('settings').hidden = false; $('settings').scrollTop = 0; $('setClose').focus({ preventScroll: true }); }
+function closeSettings() { saveSettings(); $('settings').hidden = true; $('setBtn').focus(); }
+$('setBtn').addEventListener('click', openSettings); $('setDone').addEventListener('click', closeSettings); $('setClose').addEventListener('click', closeSettings);
+$('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
+$('startBtn').addEventListener('click', () => goRace(false));
+$('friendBtn').addEventListener('click', () => goRace(true));
 $('againBtn').addEventListener('click', () => { if (!mp) startRace(); else if (mp.role === 'host') hostStart(); });
 $('menuBtn').addEventListener('click', backOut);
 $('resumeBtn').addEventListener('click', () => { if (mp?.inRace) $('pause').hidden = true; else togglePause(); });
@@ -4276,7 +4410,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, setPhoneAssist, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, setPhoneAssist, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
@@ -4285,12 +4419,11 @@ function start(data) {
   if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); setPhoneAssist(s.passist); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, passist: phoneAssist, tilt: $('tiltOn').checked } })); } catch (e) { /* optional */ }
-  $('menuEyebrow').textContent = `${['One lap', 'Two laps', 'Three laps'][LAPS - 1]} of a ${(TRACK_LEN / 1000).toFixed(1)} km ${TRACK.alpine ? 'mountain pass' : TRACK.street ? 'street circuit' : TRACK.tarmac ? 'tarmac circuit' : 'gravel course'} · six cars${WET ? ' · rain' : SNOWING ? ' · snow' : ''}`;
-  $('menuLede').textContent = TRACK.lede;
-  for (const id of Object.keys(TRACKS)) $('tk-' + id).setAttribute('aria-checked', String(id === TRACK.id));
-  for (const w of WEATHERS) $('wx-' + w).setAttribute('aria-checked', String(w === WEATHER));
+  setWeatherSel(WEATHER); selectCard(TRACK.id, false);
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
+  const note = QS.get('go') ? 'go' : QS.get('friends') ? 'friends' : '';
+  if (note) { history.replaceState(null, '', pageFor(TRACK.id, WEATHER)); if (note === 'go') startRace(); else hostRace(); }
   const m = /^#join=([a-z0-9]{4,12})$/.exec(location.hash);
   if (m) { pendingJoin = m[1]; showGuestLobby(); } // opened from a friend's link
   requestAnimationFrame(frame);
