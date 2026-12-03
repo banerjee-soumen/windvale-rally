@@ -3515,17 +3515,26 @@ function padFeel(dt) {
 /* ============================== input ============================== */
 function rumble(s) { if (!rumbleOn) return; joltUntil = performance.now() + 100 + 220 * s; try { padRef?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 100 + 220 * s, strongMagnitude: clamp(s, 0, 1), weakMagnitude: clamp(s * 0.7, 0, 1) }); } catch (e) { /* not supported */ } }
 let padPrev = { reset: false, start: false, cam: false };
+// every connected controller is read and they are combined, so whichever one is pressed works: the browser often lists
+// more than one (a second controller, a virtual one from another app, a wheel), and the first is not always the one in
+// hand. Controllers with the standard layout come first; an odd device (whose stick may read as pushed all the time) is
+// used only when there is nothing else. The rumble goes to the one used last
 function pollPad() {
   pad = null; padRef = null;
-  let list = []; try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return; }
-  for (const gp of list) if (gp && gp.connected) { padRef = gp; break; }
-  if (!padRef) return;
-  const gp = padRef, dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), b = (i) => gp.buttons[i] || { value: 0, pressed: false };
-  pad = { steer: -dz(gp.axes[0] || 0), thr: b(7).value, brk: b(6).value, hb: b(0).pressed || b(1).pressed };
+  let list = []; try { list = navigator.getGamepads ? [...navigator.getGamepads()] : []; } catch (e) { return; }
+  let pads = list.filter((g) => g && g.connected && g.buttons && g.buttons.length);
+  if (pads.some((g) => g.mapping === 'standard')) pads = pads.filter((g) => g.mapping === 'standard');
+  if (padDebug) showPads(list, pads);
+  if (!pads.length) return;
+  padRef = pads.reduce((a, g) => (g.timestamp > a.timestamp ? g : a));
+  const b = (i) => { let value = 0, pressed = false; for (const g of pads) { const x = g.buttons[i]; if (x) { value = Math.max(value, x.value); pressed = pressed || x.pressed; } } return { value, pressed }; };
+  const axis = (i) => { let m = 0; for (const g of pads) { const x = g.axes[i] || 0; if (Math.abs(x) > Math.abs(m)) m = x; } return m; };
+  const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+  pad = { steer: -dz(axis(0)), thr: b(7).value, brk: b(6).value, hb: b(0).pressed || b(1).pressed };
   const now = { reset: b(3).pressed, start: b(9).pressed, cam: b(5).pressed, a: b(0).pressed, b: b(1).pressed };
   if (now.reset && !padPrev.reset) requestReset();
   if (now.start && !padPrev.start) { if (state === 'menu') { if (!$('menu').hidden && $('settings').hidden) goRace(false); } else togglePause(); }
-  const ui = uiLayer(); if (ui) padNav(gp, ui, now, b);
+  const ui = uiLayer(); if (ui) padNav(ui, now, b, axis);
   if (now.cam && !padPrev.cam) cycleCam();
   padPrev = now;
 }
@@ -3536,8 +3545,8 @@ let navDir = '', navNext = 0;
 function uiLayer() { for (const id of ['settings', 'pause', 'results', 'lobby', 'menu']) { const el = $(id); if (!el.hidden) return el; } return null; }
 const inUi = (ui) => (document.activeElement && document.activeElement !== document.body && ui.contains(document.activeElement) ? document.activeElement : null);
 const focusSel = () => cardEls[cardIds.indexOf(selTrack)]?.focus({ preventScroll: true });
-function padNav(gp, ui, now, b) {
-  const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+function padNav(ui, now, b, axis) {
+  const ax = axis(0), ay = axis(1);
   let dir = b(12).pressed ? 'up' : b(13).pressed ? 'down' : b(14).pressed ? 'left' : b(15).pressed ? 'right' : '';
   if (!dir) { if (Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay)) dir = ax < 0 ? 'left' : 'right'; else if (Math.abs(ay) > 0.6) dir = ay < 0 ? 'up' : 'down'; }
   const t = performance.now();
@@ -3580,6 +3589,15 @@ function navMove(ui, dir) {
   if (best) { best.focus({ preventScroll: best.classList.contains('tcard') }); if (!best.classList.contains('tcard')) best.scrollIntoView({ block: 'nearest' }); }
 }
 addEventListener('pointerdown', () => document.body.classList.remove('padnav'), true);
+// ?pad in the link: a small box listing the controllers the browser reports, the buttons held and the stick positions
+const padDebug = new URLSearchParams(location.search).has('pad');
+let padBox = null;
+function showPads(list, used) {
+  if (!padBox) { padBox = document.createElement('pre'); padBox.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:8px 10px;max-width:90vw;white-space:pre-wrap;font:12px/1.4 monospace;color:#f7f0dc;background:rgba(13,27,34,.9);border:1px solid #ecc874;border-radius:8px;pointer-events:none'; document.body.append(padBox); }
+  const lines = [...list].map((g, i) => (g ? `${used.includes(g) ? '*' : ' '} ${i}: ${g.id.slice(0, 48)} | ${g.mapping || 'no layout'} | held ${g.buttons.map((x, k) => (x.pressed ? k : -1)).filter((k) => k >= 0).join(',') || '-'} | sticks ${g.axes.map((x) => x.toFixed(2)).join(' ')}` : `  ${i}: (empty)`));
+  const nl = String.fromCharCode(10), a = document.activeElement;
+  padBox.textContent = ['controllers (* = read)', lines.join(nl) || '  none yet: press a button', `menu: ${uiLayer()?.id || '-'}  focus: ${a?.id || a?.dataset?.id || a?.tagName}`].join(nl);
+}
 let resetCool = 0;
 function requestReset() { if ((state === 'race') && resetCool <= 0 && !player.auto) { respawnCar(player, player.idx - 2); resetCool = 1.2; } }
 function cycleCam() { camState.mode = (camState.mode + 1) % 3; showMsg(['Close camera', 'Far camera', 'Driver view'][camState.mode], 0.9); }
