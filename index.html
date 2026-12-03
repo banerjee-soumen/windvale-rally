@@ -3775,6 +3775,23 @@ const SFX = {
       const kn = ctx.createBufferSource(); kn.buffer = nb; kn.loop = true; const kf = ctx.createBiquadFilter(); kf.type = 'lowpass'; kf.frequency.value = 320;
       const chop = ctx.createGain(); chop.gain.value = 0.5; const ko = ctx.createOscillator(); ko.type = 'square'; ko.frequency.value = 20; const kd = ctx.createGain(); kd.gain.value = 0.5; ko.connect(kd).connect(chop.gain); ko.start();
       const kg = ctx.createGain(); kg.gain.value = 0; kn.connect(kf).connect(chop).connect(kg).connect(this.master); kn.start(); this.kerb = kg; this.kerbOsc = ko;
+      // tyre squeal, on tarmac: a whistle (a narrow band of noise, a softer one at its overtone, and a faint tone), its pitch
+      // wavering slowly and quickly, the whole fluttering. updateAudio sets the pitch and the volume
+      if (TRACK.tarmac) {
+        const out = ctx.createGain(); out.gain.value = 0; out.connect(this.master);
+        const flut = ctx.createGain(); flut.gain.value = 0.7; flut.connect(out);
+        const lfo = (f, depth) => { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = depth; o.connect(g); o.start(); return g; };
+        lfo(19, 0.3).connect(flut.gain);
+        const w1 = lfo(5.7, 35), w2 = lfo(12.9, 22); // (in cents)
+        const parts = [];
+        for (const [m, q, v, off] of [[1, 14, 1, 0.3], [2.04, 10, 0.4, 1.1]]) {
+          const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1150 * m; f.Q.value = q;
+          const g = ctx.createGain(); g.gain.value = v; w1.connect(f.detune); w2.connect(f.detune); s.connect(f).connect(g).connect(flut); s.start(0, off); parts.push([f.frequency, m]);
+        }
+        const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 1150; w1.connect(o.detune); w2.connect(o.detune);
+        const og = ctx.createGain(); og.gain.value = 0.018; o.connect(og).connect(flut); o.start(); parts.push([o.frequency, 1]);
+        this.squeal = { out, parts };
+      }
     } catch (e) { this.ctx = null; }
   },
   makeEngine() {
@@ -3820,7 +3837,28 @@ function updateAudio() {
   SFX.setEngine(SFX.engine, c.rpm, c.in.thr, live ? (c.misfire > 0 ? 0.05 : 0.15) : 0);
   let skid = 0;
   if (live && c.grounded && speed > 3) skid = clamp((Math.abs(c.slipR) - 0.13) * 4, 0, 1) + clamp((Math.abs(c.slipF) - 0.2) * 3, 0, 0.6) + (c.in.hb ? 0.5 : 0) + (c.in.brk > 0.8 && speed > 8 ? 0.3 : 0);
-  SFX.set(SFX.skid, (c.onRoad ? 0.2 : 0.06) * Math.min(1, skid) * Math.min(1, speed / 10));
+  // on a tarmac road the tyres squeal (below), and this scrubbing noise stays only faintly under it; in snow, which lies on
+  // the road, and on sand, gravel and grass, the scrubbing noise alone
+  const squeals = SFX.squeal && !SNOWING;
+  SFX.set(SFX.skid, (c.onRoad ? (squeals ? (WET ? 0.1 : 0.05) : 0.2) : 0.06) * Math.min(1, skid) * Math.min(1, speed / 10));
+  if (SFX.squeal) {
+    // the squeal: from just short of the tyres' grip limit (the back at 95% of its grip, the front at 96%), louder the further
+    // past it; braking past what the front tyres can take (softer with driving help, which acts like ABS); the handbrake;
+    // wheelspin pulling away (softer with driving help, which stops the spin), fading out from 20 to 45 km/h. The back
+    // sliding squeals highest, the front pushing wide lower, locking brakes highest of all. In the rain the tyres mostly hiss
+    let sq = 0, pitch = 1150;
+    if (squeals && live && c.grounded && c.onRoad && speed > 0.5) {
+      const rear = clamp((Math.abs(c.slipR) - 0.08) / 0.12, 0, 1), front = clamp((Math.abs(c.slipF) - 0.075) / 0.15, 0, 0.75);
+      const lock = speed > 6 ? smooth(1, 1.4, c.lockR || 0) * (c.assist ? 0.35 : 0.8) : 0, hb = c.in.hb ? 0.5 : 0;
+      const spin = smooth(1.05, 1.7, c.spinR || 0) * (c.assist ? 0.35 : 0.8) * clamp((12.5 - speed) / 7, 0, 1);
+      const k = clamp((speed - 3) / 9, 0, 1), sum = (rear + front + lock + hb) * k + spin; // (a slide is quiet at walking pace)
+      if (sum > 0.001) { sq = Math.min(1, sum); pitch = ((rear * 1180 + front * 880 + lock * 1500 + hb * 1180) * k + spin * 1300) / sum + 220 * sq; }
+      if (WET) sq *= 0.35;
+    }
+    const t = SFX.ctx.currentTime, f = pitch * (1 + (Math.random() - 0.5) * 0.06); // a little random wander, frame to frame
+    for (const [p, m] of SFX.squeal.parts) p.setTargetAtTime(f * m, t, 0.035);
+    SFX.set(SFX.squeal.out, 0.8 * sq);
+  }
   SFX.set(SFX.gravel, live && !c.onRoad && c.grounded ? Math.min(1, speed / 22) * 0.28 : 0);
   SFX.set(SFX.wind, live ? Math.min(1, speed / 45) ** 2 * 0.16 : 0);
   if (SFX.kerb) {
@@ -5054,7 +5092,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
