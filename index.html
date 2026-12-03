@@ -372,6 +372,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <p class="tip" id="tip-rline" hidden>Shows the fastest line ahead. Green: fine. Yellow: brake soon. Red: brake now.</p>
       <div class="trow"><label for="fpsOn" class="tlbl">Frames per second</label><button type="button" class="ibtn" aria-label="About frames per second" aria-expanded="false" aria-controls="tip-fpsOn">i</button><input type="checkbox" class="sw" id="fpsOn" role="switch"></div>
       <p class="tip" id="tip-fpsOn" hidden>How many pictures a second the game draws. 60 is smooth; under 30 feels jerky.</p>
+      <div class="trow"><label for="rumbleOn" class="tlbl">Controller rumble</label><button type="button" class="ibtn" aria-label="About controller rumble" aria-expanded="false" aria-controls="tip-rumbleOn">i</button><input type="checkbox" class="sw" id="rumbleOn" role="switch" checked></div>
+      <p class="tip" id="tip-rumbleOn" hidden>A game controller's vibration: grip, slides, wheelspin, hard braking, bumps and crashes.</p>
       <div class="trow touchonly"><label for="tiltOn" class="tlbl">Tilt to steer</label><button type="button" class="ibtn" aria-label="About tilt to steer" aria-expanded="false" aria-controls="tip-tiltOn">i</button><input type="checkbox" class="sw" id="tiltOn" role="switch"></div>
       <p class="tip" id="tip-tiltOn" hidden>Steer by turning the phone like a steering wheel.</p>
     </div>
@@ -2824,6 +2826,12 @@ function stepCar(c, dt) {
       if (drive > 0) { Fxr = Math.min(Fxr, (c.assist ? 0.78 : 0.88) * muR * Nr); if (c.assist && Math.abs(c.slipR) > 0.14) Fxr *= 0.5; }
       Fxr = clamp(Fxr, -muR * Nr, muR * Nr);
     }
+    // for the controller's rumble: how far the power asks past what the rear tyres can put down (wheelspin), and the
+    // brakes past what the front tyres can take (they would lock), 0 to 1
+    if (c.isPlayer) {
+      c.spin = drive > 0 && !c.in.hb ? clamp((drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) - 1, 0, 1) : 0;
+      c.lock = brakeAmt > 0.05 && vabs > 2 ? clamp((brakeF * 0.68) / (0.85 * muF * Nf) - 1, 0, 1) : 0;
+    }
     const Fxf = -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
     const Df = Math.sqrt(Math.max(0, (muF * Nf) ** 2 - Fxf * Fxf));
@@ -3442,8 +3450,53 @@ function updateAudio() {
   if (near) SFX.setEngine(SFX.rival, near.rpm, near.in.thr, live ? 0.09 * clamp(1 - nd / 70, 0, 1) : 0);
 }
 
+/* ============================== controller feel ==============================
+   On a game controller the rumble tells you what the tyres are doing, not only that you crashed:
+   - nearing the grip limit: a faint fine buzz (the small, quick motor) that grows as the front tyres near the angle at
+     which they grip hardest, so the limit can be felt before it is crossed. Past it, the front scrubs harder (pushing wide)
+   - the back sliding (a drift, or a spin starting): the big, deep motor, more the further it slides
+   - wheelspin under power: the right trigger buzzes (on controllers with motors in the triggers; else the small motor)
+   - braking harder than the tyres can take: the left trigger pulses, like ABS (else the small motor)
+   - the ground: grass and gravel verges rumble, more with speed; kerbs chop on and off; cobbles and a gravel road hum
+   - a gear change: a short knock
+   A crash or a hard landing plays a strong jolt that takes over for a moment. The rumble is sent 20 times a second */
+const PEAK_F = Math.tan(Math.PI / (2 * P.CtF)) / P.Bf, PEAK_R = Math.tan(Math.PI / (2 * P.CtR)) / P.Br; // the slip angles of the most grip
+let rumbleOn = true, joltUntil = 0, feelT = 0, feelTick = 0, feelGear = 1, feelKnock = 0, feelOn = false;
+function feelMix(c) {
+  const v = Math.hypot(c.vx, c.vz), sp = clamp(v / 25, 0, 1), go = c.grounded ? clamp((v - 2) / 6, 0, 1) : 0, odd = feelTick & 1;
+  const fr = Math.abs(c.slipF) / PEAK_F, rr = Math.abs(c.slipR) / PEAK_R;
+  const near = smooth(0.55, 1, fr), push = clamp((fr - 1) / 0.8, 0, 1), slide = smooth(0.35, 1.3, rr);
+  let weak = go * (0.12 * near + 0.4 * push), strong = go * 0.6 * slide;
+  const rough = 0.7 + 0.6 * Math.random();
+  if (c.grounded) {
+    if (c.kerb) { if (odd) { strong += 0.32 * sp; weak += 0.22 * sp; } }
+    else if (c.cob) weak += 0.12 * sp * rough;
+    else if (!c.onRoad) { strong += 0.2 * sp * rough; weak += 0.1 * sp * rough; }
+    else if (!TRACK.tarmac) strong += 0.05 * sp * rough;
+  }
+  const spin = c.grounded ? (c.spin || 0) * (c.assist ? 0.6 : 1) : 0, lock = c.grounded ? c.lock || 0 : 0;
+  return { weak: Math.min(1, weak), strong: Math.min(1, strong + feelKnock), left: lock > 0.02 && odd ? 0.3 + 0.6 * lock : 0, right: spin > 0.02 ? 0.25 + 0.6 * spin : 0 };
+}
+function padFeel(dt) {
+  feelT -= dt; if (feelT > 0) return; feelT = 0.05; feelTick++;
+  const c = player;
+  if (c.gear !== feelGear) { feelKnock = !c.reverse && c.grounded ? (c.gear > feelGear ? 0.3 : 0.18) : 0; feelGear = c.gear; } else feelKnock = 0;
+  const act = padRef?.vibrationActuator; if (!act?.playEffect) return;
+  const live = rumbleOn && (state === 'race' || state === 'finished') && !c.auto;
+  if (!live) { if (feelOn) { feelOn = false; try { act.reset?.(); } catch (e) { /* not supported */ } } return; }
+  if (performance.now() < joltUntil) return;
+  const m = feelMix(c), trig = (act.effects || []).includes('trigger-rumble');
+  if (!trig) m.weak = Math.min(1, m.weak + 0.5 * (m.left + m.right));
+  const any = m.weak + m.strong + (trig ? m.left + m.right : 0) > 0.01;
+  if (!any && !feelOn) return;
+  feelOn = any;
+  const fx = { duration: 90, weakMagnitude: m.weak, strongMagnitude: m.strong };
+  if (trig) { fx.leftTrigger = m.left; fx.rightTrigger = m.right; }
+  try { act.playEffect(trig ? 'trigger-rumble' : 'dual-rumble', fx)?.catch?.(() => {}); } catch (e) { /* not supported */ }
+}
+
 /* ============================== input ============================== */
-function rumble(s) { try { padRef?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 100 + 220 * s, strongMagnitude: clamp(s, 0, 1), weakMagnitude: clamp(s * 0.7, 0, 1) }); } catch (e) { /* not supported */ } }
+function rumble(s) { if (!rumbleOn) return; joltUntil = performance.now() + 100 + 220 * s; try { padRef?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 100 + 220 * s, strongMagnitude: clamp(s, 0, 1), weakMagnitude: clamp(s * 0.7, 0, 1) }); } catch (e) { /* not supported */ } }
 let padPrev = { reset: false, start: false, cam: false };
 function pollPad() {
   pad = null; padRef = null;
@@ -3452,9 +3505,10 @@ function pollPad() {
   if (!padRef) return;
   const gp = padRef, dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), b = (i) => gp.buttons[i] || { value: 0, pressed: false };
   pad = { steer: -dz(gp.axes[0] || 0), thr: b(7).value, brk: b(6).value, hb: b(0).pressed || b(1).pressed };
-  const now = { reset: b(3).pressed, start: b(9).pressed, cam: b(5).pressed };
+  const now = { reset: b(3).pressed, start: b(9).pressed, cam: b(5).pressed, left: b(14).pressed, right: b(15).pressed };
   if (now.reset && !padPrev.reset) requestReset();
-  if (now.start && !padPrev.start) { if (state === 'menu') startRace(); else togglePause(); }
+  if (now.start && !padPrev.start) { if (state === 'menu') { if (!$('menu').hidden && $('settings').hidden) goRace(false); } else togglePause(); }
+  if (state === 'menu' && !$('menu').hidden && $('settings').hidden) { if (now.left && !padPrev.left) stepCard(-1); if (now.right && !padPrev.right) stepCard(1); }
   if (now.cam && !padPrev.cam) cycleCam();
   padPrev = now;
 }
@@ -3483,13 +3537,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && !mp
 const coarse = matchMedia('(pointer: coarse)').matches;
 // the stick: it starts where the thumb lands in its zone (the lower part of the screen), so a thumb a little off the ring
 // gives no input; the knob then follows the thumb up to 50 px away. Up is gas, down is brake (and reverse once stopped),
-// sideways steers. A small dead zone in the middle, and gentle at first (finer control of small steering)
+// sideways steers. A small dead zone in the middle, and gentle at first (finer control of small steering). On the brake
+// side, sideways and down count separately, each up to full: with the thumb past the ring the steering is full even
+// with the brake full on, for braking hard into a turn. On the gas side one push is shared out, which keeps it calm
 function thumbStick(zone, stick, onMove) {
   const knob = stick.querySelector('.knob'), R = 50; let id = null, ox = 0, oy = 0;
   const move = (e) => {
     if (e.pointerId !== id) return; e.preventDefault();
-    let dx = e.clientX - ox, dy = e.clientY - oy; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`; onMove(dx / R, dy / R);
+    const rx = e.clientX - ox, ry = e.clientY - oy; let dx = rx, dy = ry; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`; onMove(dx / R, dy / R, rx / R, ry / R);
   };
   zone.addEventListener('pointerdown', (e) => {
     if (id !== null) return; e.preventDefault(); id = e.pointerId;
@@ -3498,11 +3554,11 @@ function thumbStick(zone, stick, onMove) {
     stick.style.left = `${ox - r.left}px`; stick.style.top = `${oy - r.top}px`; stick.classList.add('on'); move(e);
   });
   zone.addEventListener('pointermove', move);
-  const end = (e) => { if (e.pointerId !== id) return; id = null; stick.style.left = stick.style.top = ''; knob.style.transform = ''; stick.classList.remove('on'); onMove(0, 0); };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; stick.style.left = stick.style.top = ''; knob.style.transform = ''; stick.classList.remove('on'); onMove(0, 0, 0, 0); };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(ev, end);
 }
 const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v) - dead) / (1 - dead), 0, 1), 1.35);
-thumbStick($('tzone'), $('stick'), (x, y) => { touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
+thumbStick($('tzone'), $('stick'), (x, y, rx, ry) => { if (ry > 0) { x = clamp(rx, -1, 1); y = clamp(ry, 0, 1); } touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
 const tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
 tap('tReset', () => { requestReset(); centreTilt(); }); tap('tCam', () => cycleCam()); tap('tSound', () => SFX.toggleMute()); tap('tPause', () => togglePause());
 // racing on a phone: full screen where the browser allows it (Android), held either way up
@@ -3557,7 +3613,7 @@ document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e
   e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
 }));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -3570,7 +3626,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -4404,14 +4460,12 @@ function physicsStep(dt) {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) if (!(cars[i].remote && cars[j].remote)) collideCars(cars[i], cars[j]);
   for (const c of cars) if (!c.remote) { collideStatic(c); collideWalls(c); }
 }
-// the player feels a kerb (or cobbles, more gently): a light camera shake and controller buzz
-let kerbBuzzT = 0;
+// the player feels a kerb (or cobbles, more gently): a light camera shake (the controller's buzz is in padFeel)
 function kerbFeel(dt) {
   const c = player, sp = Math.hypot(c.vx, c.vz);
   if (!((c.kerb || c.cob) && c.grounded && sp > 4 && (state === 'race' || state === 'finished'))) return;
   const b = Math.min(1, sp / 22) * (c.kerb ? 1 : 0.45);
   camState.shake = Math.max(camState.shake, 0.07 * b * (REDUCED ? 0.3 : 1));
-  kerbBuzzT -= dt; if (kerbBuzzT <= 0) { rumble(0.22 * b); kerbBuzzT = c.kerb ? 0.12 : 0.16; }
 }
 let last = performance.now(), acc = 0;
 // the frame counter (a setting): pictures drawn over each half second
@@ -4442,7 +4496,7 @@ function stepFrame(dt) {
     updateRace(dt);
     lineView.update(player, lineOn && (state === 'race' || state === 'countdown' || state === 'paused') && !player.finished);
   }
-  kerbFeel(dt);
+  kerbFeel(dt); padFeel(dt);
   for (const c of cars) updateCarVisual(c, dt);
   for (const f of spinners) f(clock, dt);
   updateParticles(dt);
@@ -4458,15 +4512,15 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
