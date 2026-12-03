@@ -60,6 +60,28 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 #lbPlayers .ping{margin-left:auto;color:var(--muted);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
 .dbar{display:inline-block;width:70px;height:9px;border-radius:5px;background:rgba(247,240,220,.18);overflow:hidden;vertical-align:middle}
 .dbar i{display:block;height:100%;width:0;border-radius:5px;background:#9fd27a;transition:width .25s}
+/* the dashboard (a computer; a phone keeps these in the race panel): a strip at the bottom middle with the tyres (a small
+   car, its tyres coloured by wear), the fuel (laps left; green when it will last to the finish), damage, the pit stop and
+   the last lap. Each part shows only when it applies */
+#dash{position:absolute;left:50%;bottom:calc(14px + var(--sab));transform:translateX(-50%);display:flex;align-items:center;padding:9px 4px;border-radius:14px;background:var(--glass-strong)}
+.dcell{display:flex;align-items:center;gap:10px;padding:1px 15px}
+.dcell:not([hidden]) ~ .dcell:not([hidden]){border-left:1px solid rgba(247,240,220,.14)}
+.dcell b{display:block;font-size:21px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--parch);white-space:nowrap}
+.dcell small{display:block;margin-top:1px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;color:var(--muted)}
+.dmeter{display:block;width:78px;height:6px;margin-top:5px;border-radius:3px;background:rgba(247,240,220,.18);overflow:hidden}
+.dmeter i{display:block;height:100%;width:100%;background:#9fd27a;transition:width .3s}
+.dcar{width:26px;height:38px;flex:none}.dcar .cb{fill:rgba(247,240,220,.22)}.dcar .ty{fill:#9fd27a}
+#dPit.on b{color:var(--gold)}
+@media (pointer:fine){.hud #hint{bottom:calc(90px + var(--sab))}}
+/* a computer with room: a bigger race panel (place, laps, times and the drivers) */
+@media (pointer:fine) and (min-width:900px) and (min-height:620px){
+  #hudTL{padding:13px 20px 15px;min-width:236px}
+  #posNum{font-size:70px}#posSuf{font-size:27px}.pos .of{font-size:16px}
+  .stats{gap:4px}.stats dt{font-size:12px}.stats dd{font-size:21px}
+  #board{font-size:16px;gap:4px}#board li{grid-template-columns:18px 12px minmax(0,1fr) auto auto;gap:9px}
+  #board li .n{font-size:13px}#board li .d{width:12px;height:12px}#board li .who{max-width:150px}#board li .gap{min-width:58px}#board li .png{font-size:12px;min-width:48px}
+  .hud #minimap{width:176px;height:176px}
+}
 /* the pit stop panel, at the bottom middle over the pit garage */
 #pitPanel{position:fixed;left:50%;bottom:calc(56px + var(--sab));transform:translateX(-50%);z-index:5;padding:12px 18px 14px;min-width:240px;text-align:center}
 #pitPanel .eyebrow{margin:0 0 8px}
@@ -300,6 +322,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="50"></circle><circle id="rpmArc" class="rpm" cx="60" cy="60" r="50"></circle></svg>
     <div class="readout"><div id="spd">0</div><div class="unit">km/h</div></div>
     <div id="gear">1</div>
+  </div>
+  <div id="dash" class="panel" hidden>
+    <div class="dcell" id="dTyres" hidden><svg class="dcar" viewBox="0 0 30 44" aria-hidden="true"><rect class="cb" x="8" y="3" width="14" height="38" rx="6"/><rect class="ty" x="1.5" y="7" width="5.5" height="10" rx="2"/><rect class="ty" x="23" y="7" width="5.5" height="10" rx="2"/><rect class="ty" x="1.5" y="27" width="5.5" height="10" rx="2"/><rect class="ty" x="23" y="27" width="5.5" height="10" rx="2"/></svg><div><b id="dTyreV">100%</b><small>Tyres</small></div></div>
+    <div class="dcell" id="dFuel" hidden><div><b id="dFuelV">100%</b><small>Fuel</small><span class="dmeter"><i id="dFuelM"></i></span></div></div>
+    <div class="dcell" id="dDmg" hidden><div><b id="dDmgV">0%</b><small>Damage</small><span class="dmeter"><i id="dDmgM"></i></span></div></div>
+    <div class="dcell" id="dPit" hidden><div><b id="dPitV">–</b><small>Pit</small></div></div>
+    <div class="dcell" id="dLast"><div><b id="dLastV">–</b><small>Last lap</small></div></div>
   </div>
   <div id="tags"></div>
   <div id="msg" class="msg"></div>
@@ -2758,7 +2787,7 @@ const ALL = SPECS.map((s, id) => {
     dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
     skid: [null, null, null, null], hitCool: 0, draft: 0, gate: 0, gpx: 0, gpz: 0,
     dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
-    tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pitDur: 0, pitPlan: null, pits: 0, ghostT: 0, // tyre wear (0 new), fuel (1 full) and pit stops
+    lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pitDur: 0, pitPlan: null, pits: 0, ghostT: 0, // tyre wear (0 new), fuel (1 full) and pit stops
     seat: -1, prog: 0, markK: -1, marks: new Float32Array(Math.ceil(((MAX_LAPS + 1) * N) / MARK) + 8) }; // for the time gaps between cars
 });
 // six places on the grid, in rows of two: computer rivals start in front, people behind them
@@ -3291,7 +3320,7 @@ function resetRace() {
   cars.forEach((c, k) => {
     placeCar(c, -c.slot.back, c.slot.lane);
     Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
-    Object.assign(c, { tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pits: 0, ghostT: 0 });
+    Object.assign(c, { lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pits: 0, ghostT: 0 });
     c.dev = c.slot.lane - RL[W(-c.slot.back)]; c.hold = c.slot.lane; c.gridHold = !c.human; // rivals start by holding their grid lane
     c.marks.fill(0); c.markK = -1; c.prog = 0;
     c.skill = c.human ? 0.93 : c.spec.skill * DIFF[difficulty];
@@ -3311,7 +3340,7 @@ function resetRace() {
   camState.dirX = Math.sin(player.yaw); camState.dirZ = Math.cos(player.yaw); camState.y = player.y + 2.2;
 }
 function completeLap(c) {
-  const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0;
+  const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0; c.lastLap = t;
   if (t < c.bestLap) c.bestLap = t;
   c.lap++;
   if (c.isPlayer && !c.auto && t > 20 && (bestEver == null || t < bestEver)) { bestEver = t; store.set(BEST_KEY, t); }
@@ -4585,6 +4614,7 @@ function drawBoard() {
   });
 }
 function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
+const dashTyres = [...document.querySelectorAll('#dTyres .ty')];
 function updateHUD(dt) {
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('show'); }
   camState.flash = Math.max(0, camState.flash - dt * 2.2); $('flash').style.opacity = camState.flash.toFixed(3);
@@ -4596,10 +4626,25 @@ function updateHUD(dt) {
   setText('bestTxt', fmt(player.bestLap));
   const sp = Math.hypot(player.vx, player.vz) * 3.6; setText('spd', String(Math.round(sp)));
   setText('gear', player.reverse ? 'R' : String(player.gear));
-  $('tyreRow').hidden = !raceWear; $('fuelRow').hidden = !raceFuel; $('pitRow').hidden = !player.pitReq;
-  const bar = (id, f) => { const el = $(id); el.style.width = `${(clamp(f, 0, 1) * 100).toFixed(0)}%`; el.style.background = f > 0.5 ? '#9fd27a' : f > 0.25 ? '#ecc874' : '#e2603f'; };
+  const dash = !coarse, col = (f) => (f > 0.5 ? '#9fd27a' : f > 0.25 ? '#ecc874' : '#e2603f');
+  $('tyreRow').hidden = dash || !raceWear; $('fuelRow').hidden = dash || !raceFuel; $('pitRow').hidden = dash || !player.pitReq;
+  const bar = (id, f) => { const el = $(id); el.style.width = `${(clamp(f, 0, 1) * 100).toFixed(0)}%`; el.style.background = col(f); };
   if (raceWear) bar('tyreFill', 1 - player.tyre); if (raceFuel) bar('fuelFill', player.fuel);
-  $('dmgRow').hidden = !raceDamage;
+  $('dash').hidden = !dash || !!pitView;
+  if (dash) {
+    $('dTyres').hidden = !raceWear; $('dFuel').hidden = !raceFuel; $('dDmg').hidden = !raceDamage; $('dPit').hidden = !pitsOn();
+    if (raceWear) { const g = clamp(1 - player.tyre, 0, 1); setText('dTyreV', `${Math.round(g * 100)}%`); for (const r of dashTyres) r.style.fill = col(g); }
+    if (raceFuel) {
+      // laps of fuel left, once a lap has shown how much one takes; green if that lasts to the finish
+      const per = player.fuelPerLap, laps = per > 0 ? player.fuel / per : null, need = LAPS - player.lap, m = $('dFuelM');
+      setText('dFuelV', laps == null ? `${Math.round(player.fuel * 100)}%` : `${laps.toFixed(1)} lap${laps >= 0.95 && laps < 1.05 ? '' : 's'}`);
+      m.style.width = `${(player.fuel * 100).toFixed(0)}%`; m.style.background = laps == null || laps >= need ? '#9fd27a' : laps >= 1.2 ? '#ecc874' : '#e2603f';
+    }
+    if (raceDamage) { const d = player.dmg, m = $('dDmgM'); setText('dDmgV', `${Math.round(d * 100)}%`); m.style.width = `${(d * 100).toFixed(0)}%`; m.style.background = col(1 - d); }
+    if (pitsOn()) { setText('dPitV', player.inPit ? 'In pits' : player.pitReq ? 'This lap' : '–'); $('dPit').classList.toggle('on', player.pitReq || player.inPit); }
+    setText('dLastV', fmt(player.lastLap));
+  }
+  $('dmgRow').hidden = dash || !raceDamage;
   if (raceDamage) { const f = $('dmgFill'), d = player.dmg; f.style.width = `${(d * 100).toFixed(0)}%`; f.style.background = d < 0.35 ? '#9fd27a' : d < 0.65 ? '#ecc874' : '#e2603f'; }
   const frac = clamp((player.rpm - 600) / (REDLINE - 600), 0, 1), arc = $('rpmArc');
   arc.style.strokeDasharray = `${(frac * 235.6).toFixed(1)} 400`; arc.classList.toggle('hot', player.rpm > 6500);
