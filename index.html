@@ -4214,6 +4214,10 @@ $('quitBtn').addEventListener('click', backOut);
    Some friends can be connected directly and others through the relay, in the same race. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
+// the helpers a direct connection asks for each player's outside address (STUN). Google's doesn't answer in mainland China,
+// so Xiaomi's and Bilibili's come first (from Beijing they answered in 3-13 ms), then Cloudflare's and Google's for everyone
+// else. (PeerJS's own relay servers no longer exist, so they are left out.)
+const ICE_SERVERS = [{ urls: 'stun:stun.miwifi.com:3478' }, { urls: 'stun:stun.chat.bilibili.com:3478' }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
 const PROTO = 5, ID_PREFIX = 'wvrally-', CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), QS = new URLSearchParams(location.search);
 // a page served from this computer may point at a test relay (?relay=ws://localhost:8787) or skip the direct try (?direct=0)
@@ -4373,7 +4377,7 @@ function hostBroadcast(my, msg) {
   if (my.guests.some((g) => g.via === 'relay' && g.hello)) my.relay?.sendAll(JSON.stringify(msg));
 }
 function openHostPeer(Peer, my) {
-  const peer = new Peer(ID_PREFIX + my.code, { debug: 0 });
+  const peer = new Peer(ID_PREFIX + my.code, { debug: 0, config: { iceServers: ICE_SERVERS } });
   my.peer = peer;
   peer.on('open', () => { if (mp !== my) return; my.recon = 0; hostLinkReady(my); });
   peer.on('connection', (conn) => {
@@ -4494,7 +4498,7 @@ async function joinRace(code) {
   my.directTimer = setTimeout(() => guestUseRelay(my), DIRECT_WAIT);
   let Peer; try { Peer = await loadPeerLib(); } catch (e) { guestUseRelay(my); return; }
   if (mp !== my || my.open || my.wantRelay) return;
-  const peer = new Peer({ debug: 0 }); my.peer = peer;
+  const peer = new Peer({ debug: 0, config: { iceServers: ICE_SERVERS } }); my.peer = peer;
   peer.on('open', () => {
     if (mp !== my || my.open || my.wantRelay || my.dconn) return;
     const conn = (my.dconn = peer.connect(ID_PREFIX + code, { reliable: true, serialization: 'json' }));
