@@ -150,11 +150,10 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .cdots i{width:8px;height:8px;border-radius:50%;background:rgba(247,240,220,.38);transition:background .2s,transform .2s}
 .cdots i.on{background:var(--gold);transform:scale(1.25)}
 .mpanel{width:100%;max-width:600px;padding:16px 22px 18px;border-radius:16px;box-sizing:border-box;background:var(--glass-strong)}
-.mpanel .lede{margin:0 0 14px;font-size:14px;min-height:6.2em}
 .mpanel .opts{margin-bottom:16px}
-@media (max-width:640px){.mtop .iconbtn span{display:none}.mtop .iconbtn{padding:10px}.mpanel .actions>*{flex:1 1 100%;text-align:center}.mpanel{padding:14px 16px 16px}.mpanel .lede{font-size:13px;min-height:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
-@media (max-height:520px){.mpanel .lede{display:none}.carousel{--cw:min(250px,40vw)}.tinfo{padding:7px 12px 9px}.tname{font-size:20px}.brand h1{font-size:30px}}
-@media (max-height:800px) and (min-height:521px){.carousel{--cw:min(280px,72vw)}.mpanel .lede{min-height:4.7em}}
+@media (max-width:640px){.mtop .iconbtn span{display:none}.mtop .iconbtn{padding:10px}.mpanel .actions>*{flex:1 1 100%;text-align:center}.mpanel{padding:14px 16px 16px}}
+@media (max-height:520px){.carousel{--cw:min(250px,40vw)}.tinfo{padding:7px 12px 9px}.tname{font-size:20px}.brand h1{font-size:30px}}
+@media (max-height:800px) and (min-height:521px){.carousel{--cw:min(280px,72vw)}}
 /* short, wide screens (a phone held sideways): the track cards on the left, the race panel on the right */
 @media (max-height:520px) and (min-width:600px){
   .mwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,330px);grid-template-areas:"top top" "car panel" "dots panel";column-gap:14px;row-gap:2px;align-items:center;max-width:none}
@@ -168,7 +167,38 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .sethead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
 .sethead .iconbtn{width:40px;height:40px;padding:0;font-size:16px}
 .sub{font-family:var(--font-display);font-weight:400;font-size:21px;margin:4px 0 10px;color:var(--parch)}
-#paInfo{margin-top:-4px}
+/* settings rows: a name, a small (i) button that shows one line about it, and a switch or a slider */
+.setcard{max-width:440px}
+.sgroup{display:grid;padding:2px 0 10px;margin-bottom:6px;border-bottom:1px solid rgba(247,240,220,.12)}
+.trow{display:flex;align-items:center;gap:8px;min-height:42px}
+.tlbl{font-weight:800;font-size:15px;color:var(--parch);cursor:pointer}
+.tlbl.head{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);cursor:default}
+.ibtn{all:unset;box-sizing:border-box;flex:none;width:22px;height:22px;border-radius:50%;border:1px solid var(--gold-soft);display:grid;place-items:center;font:italic 700 13px Georgia,"Times New Roman",serif;color:var(--gold);cursor:pointer}
+.ibtn[aria-expanded="true"]{background:var(--gold);color:var(--ink)}
+.ibtn:focus-visible,.sw:focus-visible,.rng:focus-visible,.ctl summary:focus-visible{outline:2px solid var(--parch);outline-offset:2px}
+.tip{margin:0 0 8px;padding:8px 11px;border-radius:10px;background:rgba(247,240,220,.07);font-size:13px;line-height:1.45;color:var(--muted)}
+.sw{-webkit-appearance:none;appearance:none;flex:none;margin:0 0 0 auto;width:46px;height:26px;border-radius:13px;background:rgba(247,240,220,.16);border:1px solid var(--gold-soft);position:relative;cursor:pointer;transition:background .15s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--parch);transition:transform .15s}
+.sw:checked{background:var(--gold)}
+.sw:checked::after{transform:translateX(20px);background:var(--ink)}
+.srow{display:grid;grid-template-columns:112px 1fr 62px;align-items:center;gap:10px;min-height:42px}
+.srow label{font-weight:700;font-size:14px;color:var(--parch)}
+.srow output{font-weight:800;font-size:13px;color:var(--gold);text-align:right}
+.rng{-webkit-appearance:none;appearance:none;width:100%;height:28px;margin:0;background:transparent;cursor:pointer;--p:100%}
+.rng::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--gold) var(--p),rgba(247,240,220,.2) var(--p))}
+.rng::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--parch);border:3px solid var(--gold);box-sizing:border-box}
+.rng::-moz-range-track{height:6px;border-radius:3px;background:rgba(247,240,220,.2)}
+.rng::-moz-range-progress{height:6px;border-radius:3px;background:var(--gold)}
+.rng::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--parch);border:3px solid var(--gold)}
+.ctl{margin:2px 0 14px}
+.ctl summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:800;font-size:15px;color:var(--parch)}
+.ctl summary::-webkit-details-marker{display:none}
+.ctl summary::after{content:'›';color:var(--gold);font-size:22px;line-height:1;transition:transform .15s}
+.ctl[open] summary::after{transform:rotate(90deg)}
+.ctl .keys,.ctl .touchhelp{margin:6px 0 12px}
+/* the track card's (i): the track's story over the picture */
+.cinfo{position:absolute;z-index:3;top:24px;left:calc(50% + var(--cw) / 2 - 36px);width:26px;height:26px;font-size:15px;background:rgba(13,27,34,.78)}
+.ctip{position:absolute;z-index:3;top:14px;left:calc(50% - var(--cw) / 2);width:var(--cw);height:calc(var(--cw) * .625 + 2px);box-sizing:border-box;margin:0;padding:12px 42px 12px 16px;overflow:auto;border-radius:16px 16px 0 0;background:rgba(13,27,34,.94);color:var(--parch);font-size:13px;line-height:1.5}
 /* phone controls: one stick at the bottom middle, for one thumb (push up for gas, pull down to brake, push left or right
    to steer). It starts wherever the thumb lands in the lower part of the screen. Four small buttons sit along the top, or
    down the right edge under the map when the phone is upright */
@@ -205,7 +235,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .touchhelp{display:none;margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.5}
 @media (pointer:coarse){.keys{display:none}.touchhelp{display:block}}
 .touchonly{display:none}
-@media (pointer:coarse){.optrow.touchonly,.chk.touchonly{display:flex}.info.touchonly{display:block}}
+@media (pointer:coarse){.optrow.touchonly,.chk.touchonly,.trow.touchonly{display:flex}.info.touchonly{display:block}.sgroup.touchonly{display:grid}}
 @media (max-width:640px){
   #hudTL{padding:8px 12px;min-width:0}
   #posNum{font-size:40px}#posSuf{font-size:17px}
@@ -285,10 +315,11 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <button type="button" class="tcard" role="option" aria-selected="false" data-id="alpine" aria-label="Alpine Pass: Mountain pass · 3.5 km · 2 laps"><span class="art" aria-hidden="true"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c5aa6"/><stop offset=".55" stop-color="#f08a6c"/><stop offset="1" stop-color="#fac98b"/></linearGradient></defs><rect width="160" height="100" fill="url(#skA)"/><circle cx="118" cy="62" r="11" fill="#ffe0a6"/><path d="M0 70L22 34 34 47 52 18 72 51 88 35 108 62 126 28 146 53 160 43V100H0Z" fill="#7b679b"/><path d="M22 34l5 8-4-1-3 3-2-4zM52 18l7 11-5-2-3 4-3-3-3 2zM88 35l5 7-4-1-2 3-3-3zM126 28l7 10-5-2-3 3-2-3-4 1z" fill="#fbf2ff"/><path d="M0 80C30 72 64 78 100 74S146 70 160 72V100H0Z" fill="#4a4f6e"/><path d="M1.9 70.4L5.9 80.0H-2.2ZM11.0 67.2L15.0 76.6H7.1ZM17.0 66.6L21.6 77.6H12.4ZM24.3 66.1L28.4 76.0H20.1ZM32.5 70.5L36.3 79.6H28.6ZM44.2 72.2L48.4 82.1H40.0ZM49.2 68.3L53.9 79.5H44.5ZM56.6 69.5L62.9 84.5H50.3ZM66.2 71.3L70.2 80.8H62.2ZM72.5 68.8L76.9 79.4H68.0ZM84.0 68.5L87.8 77.6H80.1ZM92.6 71.4L96.7 81.3H88.4ZM98.6 64.1L103.7 76.3H93.5ZM108.7 71.5L114.2 84.6H103.2ZM113.3 69.7L117.5 79.7H109.1ZM123.7 67.7L129.4 81.3H118.0ZM129.6 64.4L135.4 78.2H123.8ZM140.7 70.7L146.5 84.5H134.9ZM147.9 73.0L152.3 83.4H143.6ZM154.5 70.4L158.3 79.6H150.6Z" fill="#2c3f48"/><path d="M0 92C46 86 110 95 160 89V100H0Z" fill="#33464c"/><g class="tmap"><path class="ts" d="M94.4 88.9L71.4 88.9L69.5 88.6L67.9 87.5L66.7 85.6L66 78.3L64.7 76.8L63.2 76.2L39.9 77.5L15 75.8L13.5 75.3L12.2 73.4L12.1 69.2L12.9 67.5L14.5 66.5L33.6 65.4L51.3 66.8L53.1 66.1L54.1 64.5L54 60L53.1 58.7L51.6 58.1L31.5 57.5L13.1 58.3L11.1 57.4L10 55.5L10.1 51.9L11 50.2L12.7 49.3L53.1 48.7L54.4 48.4L55.7 47.5L56.3 46L56.3 42.1L55.7 40.7L54.1 39.6L35.7 38.5L25 39.2L16 40L13.9 39.1L13 37.4L13 33.5L13.9 31.9L15.6 31L46.6 28.5L79.3 30.2L81.8 29.7L84.2 28L85.6 25.5L85.9 15.8L86.3 13.9L87.7 12.1L89.7 11.2L119.9 11.2L139.3 18.9L140.9 20.5L142.1 22.4L142.6 24.6L142.5 27.1L141.1 30.3L135 36.9L134 39.7L134.1 42.5L135 44.9L136.4 46.7L147 54.6L148.7 56.5L149.7 58.8L150 61.1L149.6 63.3L148.7 65.3L137.4 77.7L116.3 88.3L113.5 88.9Z"/><path class="tl" d="M94.4 88.9L71.4 88.9L69.5 88.6L67.9 87.5L66.7 85.6L66 78.3L64.7 76.8L63.2 76.2L39.9 77.5L15 75.8L13.5 75.3L12.2 73.4L12.1 69.2L12.9 67.5L14.5 66.5L33.6 65.4L51.3 66.8L53.1 66.1L54.1 64.5L54 60L53.1 58.7L51.6 58.1L31.5 57.5L13.1 58.3L11.1 57.4L10 55.5L10.1 51.9L11 50.2L12.7 49.3L53.1 48.7L54.4 48.4L55.7 47.5L56.3 46L56.3 42.1L55.7 40.7L54.1 39.6L35.7 38.5L25 39.2L16 40L13.9 39.1L13 37.4L13 33.5L13.9 31.9L15.6 31L46.6 28.5L79.3 30.2L81.8 29.7L84.2 28L85.6 25.5L85.9 15.8L86.3 13.9L87.7 12.1L89.7 11.2L119.9 11.2L139.3 18.9L140.9 20.5L142.1 22.4L142.6 24.6L142.5 27.1L141.1 30.3L135 36.9L134 39.7L134.1 42.5L135 44.9L136.4 46.7L147 54.6L148.7 56.5L149.7 58.8L150 61.1L149.6 63.3L148.7 65.3L137.4 77.7L116.3 88.3L113.5 88.9Z"/><rect x="-1" y="-3.4" width="2" height="6.8" fill="#ecc874" stroke="#13232a" stroke-width=".6" transform="translate(94.4 88.9) rotate(180)"/></g></svg></span><span class="tinfo"><span class="tname">Alpine Pass</span><span class="tmeta">Mountain pass · 3.5 km · 2 laps</span><span class="tbest"></span></span></button>
     </div>
     <button type="button" class="carr next" id="tkNext" aria-label="Next track">›</button>
+    <p class="ctip" id="menuLede" hidden></p>
+    <button type="button" class="ibtn cinfo" id="tkInfo" aria-label="About this track" aria-expanded="false" aria-controls="menuLede">i</button>
   </div>
   <div class="cdots" id="cdots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
   <div class="mpanel panel">
-    <p class="lede" id="menuLede"></p>
     <div class="opts">
       <div class="optrow"><span class="optlbl">Weather</span>
         <div class="seg pills" role="radiogroup" aria-label="Weather">
@@ -324,25 +355,27 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 </script>
 
 <div id="settings" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
-  <div class="card">
+  <div class="card setcard">
     <div class="sethead"><h2 id="setTitle">Settings</h2><button type="button" id="setClose" class="iconbtn" aria-label="Close the settings">✕</button></div>
-    <div class="opts">
-      <div class="optrow touchonly"><span class="optlbl">Assists</span>
-        <div class="seg pills" role="radiogroup" aria-label="Driving assists on a phone">
-          <button type="button" role="radio" id="pa-full" aria-checked="true">Full</button>
-          <button type="button" role="radio" id="pa-steer" aria-checked="false">Steering</button>
-          <button type="button" role="radio" id="pa-pedals" aria-checked="false">Gas &amp; brakes</button>
-          <button type="button" role="radio" id="pa-off" aria-checked="false">Off</button>
-        </div>
-      </div>
-      <p class="info touchonly" id="paInfo"></p>
-      <label class="chk"><input type="checkbox" id="assist" checked><span>Driving help<small>Stops the rear wheels spinning and helps you catch a slide. Turn it off for a looser car.</small></span></label>
-      <label class="chk"><input type="checkbox" id="damage" role="switch"><span>Damage<small>Crashes make a car slower and harder to turn, and a badly hurt car smokes. The rivals get damaged too.</small></span></label>
-      <label class="chk"><input type="checkbox" id="fpsOn" role="switch"><span>Frames per second<small>Shows in the race panel how many pictures a second the game draws: 60 is smooth, below 30 feels jerky.</small></span></label>
-      <label class="chk"><input type="checkbox" id="rline" role="switch"><span>Racing line<small>Shows the fastest line on the road ahead. Green: your speed is fine. Yellow: you'll need to brake soon. Red: you're too fast, brake now.</small></span></label>
-      <label class="chk touchonly"><input type="checkbox" id="tiltOn" role="switch"><span>Tilt to steer<small>Turn the phone like a steering wheel, instead of pushing the stick sideways.</small></span></label>
+    <div class="sgroup touchonly">
+      <div class="trow"><span class="tlbl head">Assists</span><button type="button" class="ibtn" aria-label="About the assists" aria-expanded="false" aria-controls="tip-assists">i</button></div>
+      <p class="tip" id="tip-assists" hidden>Help for driving on a phone. Steering keeps each turn within the tyres' grip and catches slides. Gas &amp; brakes slows you for corners. More help is safer, but a little slower.</p>
+      <div class="srow"><label for="aSteer">Steering</label><input type="range" class="rng" id="aSteer" min="0" max="3" step="1" value="3"><output id="aSteerV" for="aSteer">Full</output></div>
+      <div class="srow"><label for="aPedal">Gas &amp; brakes</label><input type="range" class="rng" id="aPedal" min="0" max="3" step="1" value="3"><output id="aPedalV" for="aPedal">Full</output></div>
     </div>
-    <h3 class="sub">Controls</h3>
+    <div class="sgroup">
+      <div class="trow"><label for="assist" class="tlbl">Driving help</label><button type="button" class="ibtn" aria-label="About driving help" aria-expanded="false" aria-controls="tip-assist">i</button><input type="checkbox" class="sw" id="assist" role="switch" checked></div>
+      <p class="tip" id="tip-assist" hidden>Stops the rear wheels spinning and helps you catch a slide. Off gives a looser car.</p>
+      <div class="trow"><label for="damage" class="tlbl">Damage</label><button type="button" class="ibtn" aria-label="About damage" aria-expanded="false" aria-controls="tip-damage">i</button><input type="checkbox" class="sw" id="damage" role="switch"></div>
+      <p class="tip" id="tip-damage" hidden>Crashes make cars slower and harder to turn: yours and the rivals'.</p>
+      <div class="trow"><label for="rline" class="tlbl">Racing line</label><button type="button" class="ibtn" aria-label="About racing line" aria-expanded="false" aria-controls="tip-rline">i</button><input type="checkbox" class="sw" id="rline" role="switch"></div>
+      <p class="tip" id="tip-rline" hidden>Shows the fastest line ahead. Green: fine. Yellow: brake soon. Red: brake now.</p>
+      <div class="trow"><label for="fpsOn" class="tlbl">Frames per second</label><button type="button" class="ibtn" aria-label="About frames per second" aria-expanded="false" aria-controls="tip-fpsOn">i</button><input type="checkbox" class="sw" id="fpsOn" role="switch"></div>
+      <p class="tip" id="tip-fpsOn" hidden>How many pictures a second the game draws. 60 is smooth; under 30 feels jerky.</p>
+      <div class="trow touchonly"><label for="tiltOn" class="tlbl">Tilt to steer</label><button type="button" class="ibtn" aria-label="About tilt to steer" aria-expanded="false" aria-controls="tip-tiltOn">i</button><input type="checkbox" class="sw" id="tiltOn" role="switch"></div>
+      <p class="tip" id="tip-tiltOn" hidden>Steer by turning the phone like a steering wheel.</p>
+    </div>
+    <details class="ctl"><summary>Controls</summary>
     <p class="touchhelp">Drive with one thumb, using the stick at the bottom middle: push up for gas, pull down to brake (and to reverse once stopped), and push left or right to steer. The stick starts wherever your thumb lands near the bottom. The small buttons put you back on the track, change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
@@ -353,6 +386,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <dt><kbd>C</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>L</kbd> · <kbd>F</kbd></dt><dd>Camera · sound · pause · racing line · frames per second</dd>
     </dl>
     <p class="best">A game controller works too: left stick to steer, triggers for gas and brake.</p>
+    </details>
     <div class="actions"><button type="button" id="setDone" class="cta">Done</button></div>
   </div>
 </div>
@@ -2810,7 +2844,7 @@ function stepCar(c, dt) {
     // for (no more than the grip allows), the harder the more it slides
     if (c.steady && vabs > 5) {
       const lim = (mu * G * 1.1) / vabs, want = clamp((vf * Math.tan(c.steer)) / L, -lim, lim), slide = clamp((Math.abs(c.slipR) - 0.06) / 0.1, 0, 1);
-      if (slide > 0) tau -= (c.w - want) * P.I * 6 * slide;
+      if (slide > 0) tau -= (c.w - want) * P.I * 6 * c.steady * slide;
     }
     gradAt(c.x, c.z); const gg = 1 + GX * GX + GZ * GZ;
     Fx = Ff * sy + Fl * cy - (P.m * G * GX) / gg;
@@ -2989,8 +3023,8 @@ function playerTarget(c, dt) {
     thr = Math.max(thr, pad.thr); brk = Math.max(brk, pad.brk); hb = hb || pad.hb;
   }
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, vl = c.vx * cy - c.vz * sy, vabs = Math.abs(vf);
-  // brake assist (a phone, Full or Gas & brakes assists): brakes for a corner a little before the racing line would turn red, easing off the gas
-  if (c.brakeAssist && !c.reverse && vf > 8) { const ab = brakeHelp(c, vf); if (ab > 0) { brk = Math.max(brk, ab); thr *= 1 - Math.min(1, ab * 2); } }
+  // brake assist (a phone, the Gas & brakes slider): brakes for a corner a little before the racing line would turn red, easing off the gas
+  if (c.brakeAssist && !c.reverse && vf > 8) { const ab = brakeHelp(c, vf, BRAKE_LV[c.brakeAssist]); if (ab > 0) { brk = Math.max(brk, ab); thr *= 1 - Math.min(1, ab * 2); } }
   // (on a phone, letting go of the gas eases off over about a third of a second: a sudden lift mid-corner throws the weight
   // forward and the back steps out)
   c.in.thr = approach(c.in.thr, thr, dt * (thr > c.in.thr ? 4 : c.steady ? 3 : 10));
@@ -3004,10 +3038,13 @@ function playerTarget(c, dt) {
   // steering assist (a phone): the stick asks for a turn, not a wheel angle. The front wheels point the way the front of the
   // car is actually travelling, turned further by up to just under the angle at which the tyres grip hardest. So full stick
   // is the sharpest turn the grip allows (never more, so the front doesn't wash out), a centred stick runs straight on, and
-  // when the back slides the wheels follow the slide (they counter-steer) by themselves. At walking pace: plain steering
+  // when the back slides the wheels follow the slide (they counter-steer) by themselves. At walking pace: plain steering.
+  // Below full, the wheel angle is part assisted, part plain
   if (c.steerAssist && vf > 2 && !c.reverse) {
     const dirF = Math.atan2(vl + c.w * P.a, Math.max(vf, 4)), want = clamp(dirF + c.steerIn * ASSIST_SLIP, -0.56, 0.56);
-    return lerp(c.steerIn * dmax, want, clamp((vf - 2) / 6, 0, 1));
+    const helped = lerp(c.steerIn * dmax, want, clamp((vf - 2) / 6, 0, 1)), k = STEER_LV[c.steerAssist];
+    if (k >= 1) return helped;
+    return lerp(c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45), helped, k);
   }
   return c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45);
 }
@@ -3018,18 +3055,23 @@ const ASSIST_SLIP = (0.9 * Math.tan(Math.PI / (2 * P.CtF))) / P.Bf;
 // grip limit), as a share of a hard stop. Below the share `from` it does nothing; above it, it brakes, fully at `full`.
 // It plays safe, so it costs a little time against braking well yourself. Not when the car isn't pointing along the
 // track (sideways, spun, or going the wrong way)
-const BRAKE_HELP = { k: 0.88, from: 0.6, full: 0.9 };
-function brakeHelp(c, v) {
+// The assist levels, 0 (off), 1 (low), 2 (medium) and 3 (full). Steering: the share of the wheel angle that is the
+// assist's (the rest is plain steering), which is also how hard the anti-spin helper works. Brakes: the same safe
+// speeds at every level, but lower levels may only brake so hard for you (25% and 55% of the brakes), so you still
+// need to brake yourself. (Braking later instead made Low faster than Full)
+const STEER_LV = [0, 0.45, 0.75, 1];
+const BRAKE_LV = [null, { k: 0.88, from: 0.6, full: 0.9, max: 0.25 }, { k: 0.88, from: 0.6, full: 0.9, max: 0.55 }, { k: 0.88, from: 0.6, full: 0.9, max: 1 }], BRAKE_HELP = BRAKE_LV[3];
+function brakeHelp(c, v, h = BRAKE_HELP) {
   const i0 = c.idx, j = W(i0 + 1), tx = TX[j] - TX[i0], tz = TZ[j] - TZ[i0], tl = Math.hypot(tx, tz) || 1;
   if ((c.vx * tx + c.vz * tz) / tl < v * 0.7) return 0;
   const kmax = Math.min(N >> 1, Math.ceil((v * v) / (2 * 0.6 * SURF.decel) / DS) + 3);
   let need = 0;
   for (let k = 1; k <= kmax; k++) {
-    const i = W(i0 + k), vt = PROFILE[i] * BRAKE_HELP.k; if (v <= vt) continue;
+    const i = W(i0 + k), vt = PROFILE[i] * h.k; if (v <= vt) continue;
     const d = Math.max(1, k * DS - 1.5), dec = Math.max(2, SURF.decel * 0.9 + G * GRADE[i]);
     need = Math.max(need, (v * v - vt * vt) / (2 * d) / dec);
   }
-  return clamp((need - BRAKE_HELP.from) / (BRAKE_HELP.full - BRAKE_HELP.from), 0, 1);
+  return clamp((need - h.from) / (h.full - h.from), 0, 1) * h.max;
 }
 // racecraft: how keen each difficulty is to try a pass at a corner, to defend one, and how much later it brakes when attacking
 const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes (less in rain, less again in snow)
@@ -3168,7 +3210,7 @@ function aiTarget(c, dt) {
 
 /* ============================== race flow ============================== */
 let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder = [], resultsT = 0;
-let phoneAssist = 'full', tiltOn = false; // a phone's assists ('full', 'steer', 'pedals' for gas and brakes, or 'off') and tilt steering
+let assistSteer = 3, assistPedal = 3, tiltOn = false; // a phone's assist levels, 0 (off) to 3 (full), and tilt steering
 let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
@@ -3212,10 +3254,10 @@ function resetRace() {
     c.skillNow = c.skill;
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
-    // played on a phone: the steering assist comes with a gentler lift-off and an anti-spin helper (see playerTarget and
-    // stepCar); the brake assist is the other half ("gas and brakes")
-    c.steady = c.steerAssist = c.isPlayer && coarse && (phoneAssist === 'full' || phoneAssist === 'steer');
-    c.brakeAssist = c.isPlayer && coarse && (phoneAssist === 'full' || phoneAssist === 'pedals');
+    // played on a phone: the steering assist (with a gentler lift-off and an anti-spin helper, see playerTarget and stepCar)
+    // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full)
+    const phone = c.isPlayer && coarse;
+    c.steerAssist = phone ? assistSteer : 0; c.steady = STEER_LV[c.steerAssist]; c.brakeAssist = phone ? assistPedal : 0;
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
@@ -3502,15 +3544,20 @@ let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
 function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
 [0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
-const PA = ['full', 'steer', 'pedals', 'off'], PA_INFO = {
-  full: "The game keeps the steering within the tyres' grip, catches slides, and brakes for corners. It plays safe, so it costs a little time.",
-  steer: "The game keeps the steering within the tyres' grip and catches slides. You do the gas and the brakes.",
-  pedals: 'The game brakes for corners and eases off the gas meanwhile. You steer.',
-  off: 'No help: you do it all.' };
-function setPhoneAssist(v) { phoneAssist = PA.includes(v) ? v : 'full'; for (const k of PA) $('pa-' + k).setAttribute('aria-checked', String(k === phoneAssist)); setText('paInfo', PA_INFO[phoneAssist]); }
-PA.forEach((k) => $('pa-' + k).addEventListener('click', () => setPhoneAssist(k)));
+// the phone's two assist sliders, each 0 (off) to 3 (full). Settings saved before the sliders (one choice of four) carry over
+const LEVELS = ['Off', 'Low', 'Medium', 'Full'], OLD_PA = { full: [3, 3], steer: [3, 0], pedals: [0, 3], off: [0, 0] };
+function showLevel(id, v) { const el = $(id); el.value = v; el.style.setProperty('--p', `${(v / 3) * 100}%`); el.setAttribute('aria-valuetext', LEVELS[v]); setText(id + 'V', LEVELS[v]); }
+function setAssists(st, pd) { assistSteer = clamp(st | 0, 0, 3); assistPedal = clamp(pd | 0, 0, 3); showLevel('aSteer', assistSteer); showLevel('aPedal', assistPedal); }
+function loadAssists(s) { const o = OLD_PA[s.passist]; setAssists(s.aSteer ?? (o ? o[0] : 3), s.aPedal ?? (o ? o[1] : 3)); }
+$('aSteer').addEventListener('input', () => setAssists($('aSteer').value, assistPedal));
+$('aPedal').addEventListener('input', () => setAssists(assistSteer, $('aPedal').value));
+// the small (i) buttons: each shows (or hides) one line about its setting; only one is open at a time
+function closeTips(except) { document.querySelectorAll('.ibtn[aria-expanded="true"]').forEach((b) => { if (b !== except) { b.setAttribute('aria-expanded', 'false'); $(b.getAttribute('aria-controls')).hidden = true; } }); }
+document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e) => {
+  e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
+}));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, passist: phoneAssist, tilt: tiltOn }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -3523,7 +3570,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); setPhoneAssist(s.passist); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -3573,7 +3620,7 @@ let selTrack = TRACK.id, selWeather = WEATHER, jumpUntil = 0, scrollRaf = 0;
 function setSel(id) {
   selTrack = id;
   cardEls.forEach((e, k) => { const on = e.dataset.id === id; e.classList.toggle('sel', on); e.setAttribute('aria-selected', String(on)); $('cdots').children[k].classList.toggle('on', on); });
-  setText('menuLede', TRACKS[id].lede);
+  setText('menuLede', TRACKS[id].lede); closeTips();
 }
 function selectCard(id, smooth = true) {
   const el = cardEls[cardIds.indexOf(id)]; if (!el) return;
@@ -3613,9 +3660,10 @@ function goRace(friends) {
 }
 // the settings popup
 function openSettings() { $('settings').hidden = false; $('settings').scrollTop = 0; $('setClose').focus({ preventScroll: true }); }
-function closeSettings() { saveSettings(); $('settings').hidden = true; $('setBtn').focus(); }
+function closeSettings() { closeTips(); saveSettings(); $('settings').hidden = true; $('setBtn').focus(); }
 $('setBtn').addEventListener('click', openSettings); $('setDone').addEventListener('click', closeSettings); $('setClose').addEventListener('click', closeSettings);
 $('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
+$('menu').addEventListener('click', () => closeTips());
 $('startBtn').addEventListener('click', () => goRace(false));
 $('friendBtn').addEventListener('click', () => goRace(true));
 $('againBtn').addEventListener('click', () => { if (!mp) startRace(); else if (mp.role === 'host') hostStart(); });
@@ -4410,15 +4458,15 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, setPhoneAssist, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, setRivalsUI, setRoster, beginRace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); setPhoneAssist(s.passist); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, passist: phoneAssist, tilt: $('tiltOn').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
