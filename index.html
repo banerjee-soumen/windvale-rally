@@ -3275,11 +3275,14 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   c.tacT = c.tac ? c.tacT + dt : 0;
   const closing = (o) => o.vx * sy + o.vz * cy;
   // off the start, each rival keeps to its grid lane down the opening straight, then funnels into line before the first
-  // corner's braking (or sooner, once nobody is within 25 m of it)
+  // corner it must brake for (or sooner, once nobody is within 25 m of it). A corner it can take flat out in its own lane,
+  // at the speed it will have reached by then (Wigeno's first, 36 m from the line), the field takes side by side
   if (c.gridHold) {
     const vA = C ? limits(-1, sk)[C.apex] : 99, brakeDist = Math.max(0, vf * vf - vA * vA) / (2 * SURF.decel * 0.85);
+    const vThere = C ? Math.sqrt(vf * vf + 2 * 5 * (toStart + ((C.apex - C.a + N) % N) * DS)) : 99; // (gaining about 5 m/s a second)
+    const flat = C && vThere < Math.min(vA, laneLimit(C.apex, c.slot.lane, sk)) - 2;
     let crowded = false; for (const o of cars) if (o !== c && !o.inPit && Math.abs((o.prog - c.prog) * DS) < 25) crowded = true;
-    if (!crowded || toStart < brakeDist + 60 || raceT > 15) c.gridHold = false;
+    if (!crowded || (toStart < brakeDist + 60 && !flat) || raceT > 15) c.gridHold = false;
   }
   if (c.gridHold) { /* no tactics until the field has funnelled into line */ }
   else if (!c.tac && C && ahead && c.atkTry !== cid && c.atkCool <= 0 && gapA < Math.max(14, speed * 1.0) && (vf >= closing(ahead) + 0.3 || gapA < 8) && toStart > 20 && toStart < 170) { // only when actually catching up, or right on its tail
@@ -3288,7 +3291,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     if (rng() < ATTACK_CHANCE[difficulty]) {
       const covered = ahead.lat * C.ins > RL_LIM * 0.45; // they are already on the inside
       const fast = limits(-1, sk)[C.apex] > 25;
-      if (!covered) { c.tac = 1; c.tacSide = C.ins; } else if (fast && !TRACK.alpine && !SNOWING) { c.tac = 1; c.tacSide = -C.ins; } // (round the outside: not on the narrow mountain road, nor in snow)
+      if (!covered) { c.tac = 1; c.tacSide = C.ins; } else if (fast && !TRACK.alpine && !TRACK.garden && !SNOWING) { c.tac = 1; c.tacSide = -C.ins; } // (round the outside: not on the narrow mountain road, nor round Wigeno's long tight turns, where the outside car slides off, nor in snow)
       if (c.tac) c.tacC = cid;
     }
   }
