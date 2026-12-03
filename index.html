@@ -3455,44 +3455,47 @@ function updateAudio() {
    - nearing the grip limit: a faint fine buzz (the small, quick motor) that grows as the front tyres near the angle at
      which they grip hardest, so the limit can be felt before it is crossed. Past it, the front scrubs harder (pushing wide)
    - the back sliding (a drift, or a spin starting): the big, deep motor, more the further it slides
-   - wheelspin under power: the right trigger buzzes (on controllers with motors in the triggers; else the small motor)
-   - braking harder than the tyres can take: the left trigger pulses, like ABS (else the small motor)
-   - the ground: grass and gravel verges rumble, more with speed; kerbs chop on and off; cobbles and a gravel road hum
-   - a gear change: a short knock
-   A crash or a hard landing plays a strong jolt that takes over for a moment. The rumble is sent 20 times a second */
+   - wheelspin under power, and braking harder than the tyres can take: the small motor
+   - the ground: grass and gravel verges, kerbs and cobbles rumble, more with speed; a gravel road hums faintly
+   - a gear change up: a short knock
+   A crash or a hard landing plays a strong jolt that takes over for a moment.
+   Sending to a controller too often can stall its buttons and sticks (20 updates a second froze a controller on Windows).
+   So an update goes only when the feel changes clearly (in steps of 0.1), at most about 6 a second, each lasting long
+   enough to run into the next, plus a refresh every half second while it lasts. Only the two main motors are used */
 const PEAK_F = Math.tan(Math.PI / (2 * P.CtF)) / P.Bf, PEAK_R = Math.tan(Math.PI / (2 * P.CtR)) / P.Br; // the slip angles of the most grip
-let rumbleOn = true, joltUntil = 0, feelT = 0, feelTick = 0, feelGear = 1, feelKnock = 0, feelOn = false;
+let rumbleOn = true, joltUntil = 0, feelGear = 1, feelKnockT = 0, feelOn = false, feelLastT = 0, feelLast = { weak: 0, strong: 0 };
 function feelMix(c) {
-  const v = Math.hypot(c.vx, c.vz), sp = clamp(v / 25, 0, 1), go = c.grounded ? clamp((v - 2) / 6, 0, 1) : 0, odd = feelTick & 1;
+  const v = Math.hypot(c.vx, c.vz), sp = clamp(v / 25, 0, 1), go = c.grounded ? clamp((v - 2) / 6, 0, 1) : 0;
   const fr = Math.abs(c.slipF) / PEAK_F, rr = Math.abs(c.slipR) / PEAK_R;
   const near = smooth(0.55, 1, fr), push = clamp((fr - 1) / 0.8, 0, 1), slide = smooth(0.35, 1.3, rr);
   let weak = go * (0.12 * near + 0.4 * push), strong = go * 0.6 * slide;
-  const rough = 0.7 + 0.6 * Math.random();
   if (c.grounded) {
-    if (c.kerb) { if (odd) { strong += 0.32 * sp; weak += 0.22 * sp; } }
-    else if (c.cob) weak += 0.12 * sp * rough;
-    else if (!c.onRoad) { strong += 0.2 * sp * rough; weak += 0.1 * sp * rough; }
-    else if (!TRACK.tarmac) strong += 0.05 * sp * rough;
+    if (c.kerb) { strong += 0.22 * sp; weak += 0.16 * sp; }
+    else if (c.cob) weak += 0.1 * sp;
+    else if (!c.onRoad) { strong += 0.18 * sp; weak += 0.08 * sp; }
+    else if (!TRACK.tarmac) strong += 0.05 * sp;
+    weak += 0.3 * (c.spin || 0) * (c.assist ? 0.6 : 1) + 0.3 * (c.lock || 0);
   }
-  const spin = c.grounded ? (c.spin || 0) * (c.assist ? 0.6 : 1) : 0, lock = c.grounded ? c.lock || 0 : 0;
-  return { weak: Math.min(1, weak), strong: Math.min(1, strong + feelKnock), left: lock > 0.02 && odd ? 0.3 + 0.6 * lock : 0, right: spin > 0.02 ? 0.25 + 0.6 * spin : 0 };
+  if (feelKnockT > 0) strong += 0.3;
+  const q = (x) => Math.round(Math.min(1, x) * 10) / 10; // in steps of 0.1, so small wobbles send nothing
+  return { weak: q(weak), strong: q(strong) };
 }
 function padFeel(dt) {
-  feelT -= dt; if (feelT > 0) return; feelT = 0.05; feelTick++;
-  const c = player;
-  if (c.gear !== feelGear) { feelKnock = !c.reverse && c.grounded ? (c.gear > feelGear ? 0.3 : 0.18) : 0; feelGear = c.gear; } else feelKnock = 0;
-  const act = padRef?.vibrationActuator; if (!act?.playEffect) return;
-  const live = rumbleOn && (state === 'race' || state === 'finished') && !c.auto;
-  if (!live) { if (feelOn) { feelOn = false; try { act.reset?.(); } catch (e) { /* not supported */ } } return; }
-  if (performance.now() < joltUntil) return;
-  const m = feelMix(c), trig = (act.effects || []).includes('trigger-rumble');
-  if (!trig) m.weak = Math.min(1, m.weak + 0.5 * (m.left + m.right));
-  const any = m.weak + m.strong + (trig ? m.left + m.right : 0) > 0.01;
-  if (!any && !feelOn) return;
-  feelOn = any;
-  const fx = { duration: 90, weakMagnitude: m.weak, strongMagnitude: m.strong };
-  if (trig) { fx.leftTrigger = m.left; fx.rightTrigger = m.right; }
-  try { act.playEffect(trig ? 'trigger-rumble' : 'dual-rumble', fx)?.catch?.(() => {}); } catch (e) { /* not supported */ }
+  try {
+    const c = player;
+    if (feelKnockT > 0) feelKnockT -= dt;
+    if (c.gear !== feelGear) { if (!c.reverse && c.grounded && c.gear > feelGear) feelKnockT = 0.12; feelGear = c.gear; }
+    const act = padRef?.vibrationActuator; if (!act?.playEffect) return;
+    const now = performance.now(), live = rumbleOn && (state === 'race' || state === 'finished') && !c.auto;
+    if (!live) { if (feelOn) { feelOn = false; feelLast = { weak: 0, strong: 0 }; act.reset?.()?.catch?.(() => {}); } return; }
+    if (now < joltUntil) { feelLast = { weak: -1, strong: -1 }; return; } // after a jolt, the feel is sent afresh
+    const m = feelMix(c), on = m.weak + m.strong > 0;
+    const changed = Math.abs(m.weak - feelLast.weak) >= 0.1 || Math.abs(m.strong - feelLast.strong) >= 0.1;
+    if ((!on && !feelOn) || now - feelLastT < 160 || (!changed && (!on || now - feelLastT < 450))) return;
+    feelLast = m; feelLastT = now; feelOn = on;
+    if (on) act.playEffect('dual-rumble', { duration: 600, weakMagnitude: m.weak, strongMagnitude: m.strong })?.catch?.(() => {});
+    else act.reset?.()?.catch?.(() => {});
+  } catch (e) { /* the rumble must never stop the game */ }
 }
 
 /* ============================== input ============================== */
