@@ -23,6 +23,12 @@
 //                            the other friends get it without waiting for the host's page to pass it on)
 //   +|<message>              to every other friend only
 // "ka" from anyone just keeps the line open. Nothing is stored. A room exists only while someone is connected to it.
+//
+// Rooms that last, for a link that always works: /room3/<code>?role=auto&id=<player id>. The same, except that nobody
+// picks a role: the first one in hosts and the others are friends, and if the host leaves, the next one in hosts.
+// The first message says which role each got: #{"role":"host","guests":[1,3]} or #{"role":"guest","you":2,"host":false}.
+// A host about to reload its page (to take everyone to another track) first sends "hold": for 25 s its place is kept for
+// its player id (the one thing stored), so it hosts again when it comes back, and friends who arrive meanwhile wait for it.
 import { DurableObject } from 'cloudflare:workers';
 
 // pages allowed to use this relay (browsers send their address in the Origin header)
@@ -30,17 +36,19 @@ const ALLOWED_ORIGIN = /^(https:\/\/banerjee-soumen\.github\.io|http:\/\/(localh
 const MAX_MESSAGE = 16384; // characters
 const MAX_GUESTS = 5;
 const MAX_PER_SECOND = { host: 200, guest: 100 }; // the game sends about 31 a second each way
+const HOLD_MS = 25000;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const m = /^\/room2\/([a-z0-9]{4,12})$/.exec(url.pathname);
+    const m = /^\/room([23])\/([a-z0-9]{4,12})$/.exec(url.pathname);
     if (!m) return new Response(url.pathname === '/' ? 'Windvale Rally relay' : 'Not found', { status: url.pathname === '/' ? 200 : 404 });
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (!ALLOWED_ORIGIN.test(request.headers.get('Origin') || '')) return new Response('Forbidden', { status: 403 });
-    const role = url.searchParams.get('role');
-    if (role !== 'host' && role !== 'guest') return new Response('Bad role', { status: 400 });
-    return env.ROOMS.get(env.ROOMS.idFromName('v2:' + m[1])).fetch(request);
+    const role = url.searchParams.get('role'), pid = url.searchParams.get('id') || '';
+    if (m[1] === '2' ? role !== 'host' && role !== 'guest' : role !== 'auto') return new Response('Bad role', { status: 400 });
+    if (pid && !/^[a-z0-9]{6,24}$/.test(pid)) return new Response('Bad id', { status: 400 });
+    return env.ROOMS.get(env.ROOMS.idFromName(`v${m[1]}:${m[2]}`)).fetch(request);
   },
 };
 
@@ -55,12 +63,19 @@ export class Room extends DurableObject {
   guests(except) { return this.open('guest', except); }
 
   async fetch(request) {
-    const role = new URL(request.url).searchParams.get('role');
+    const q = new URL(request.url).searchParams, pid = q.get('id') || '', auto = q.get('role') === 'auto';
+    let role = q.get('role');
+    if (auto) { // a lasting room: host if nobody is hosting (or it's the host's own page, reloaded), unless the place is held for another
+      const hosts = this.open('host');
+      if (hosts.length) role = pid && hosts.every((h) => this.info(h).pid === pid) ? 'host' : 'guest';
+      else { const hold = await this.ctx.storage.get('hold'); role = hold && hold.until > Date.now() && hold.id !== pid ? 'guest' : 'host'; }
+    }
     const [client, server] = Object.values(new WebSocketPair());
     if (role === 'host') {
       for (const ws of this.open('host')) try { ws.close(4003, 'replaced'); } catch (e) { /* gone */ } // a host coming back replaces its old line
-      this.ctx.acceptWebSocket(server, ['host']); server.serializeAttachment({ role: 'host' });
-      send(server, ctl({ guests: this.guests().map((g) => this.info(g).g) }));
+      this.ctx.acceptWebSocket(server, ['host']); server.serializeAttachment({ role: 'host', pid });
+      if (auto) await this.ctx.storage.delete('hold');
+      send(server, ctl({ role: 'host', guests: this.guests().map((g) => this.info(g).g) }));
       for (const g of this.guests()) send(g, ctl({ host: true }));
     } else {
       const taken = new Set(this.guests().map((g) => this.info(g).g));
@@ -68,7 +83,7 @@ export class Room extends DurableObject {
       let g = 1; while (taken.has(g)) g++;
       this.ctx.acceptWebSocket(server, ['guest']); server.serializeAttachment({ role: 'guest', g });
       const hosts = this.open('host');
-      send(server, ctl({ you: g, host: hosts.length > 0 }));
+      send(server, ctl({ role: 'guest', you: g, host: hosts.length > 0 }));
       for (const h of hosts) send(h, ctl({ join: g }));
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -79,6 +94,7 @@ export class Room extends DurableObject {
     const me = this.info(ws), now = Date.now(); let r = this.rate.get(ws);
     if (!r || now - r.t >= 1000) { r = { t: now, n: 0 }; this.rate.set(ws, r); }
     if (++r.n > MAX_PER_SECOND[me.role === 'host' ? 'host' : 'guest']) return;
+    if (message === 'hold') { if (me.role === 'host') this.ctx.storage.put('hold', { id: me.pid || '', until: Date.now() + HOLD_MS }); return; }
     if (me.role === 'guest') {
       const fan = message[1] === '|' && (message[0] === '*' || message[0] === '+'), body = fan ? message.slice(2) : message;
       if (message[0] !== '+' || !fan) for (const h of this.open('host')) send(h, `${me.g}|${body}`);
