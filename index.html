@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="A small racing game in a hand-painted valley.">
 <title>Windvale Rally</title>
@@ -235,9 +238,10 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 /* the track card's (i): the track's story over the picture */
 .cinfo{position:absolute;z-index:3;top:24px;left:calc(50% + var(--cw) / 2 - 36px);width:26px;height:26px;font-size:15px;background:rgba(13,27,34,.78)}
 .ctip{position:absolute;z-index:3;top:14px;left:calc(50% - var(--cw) / 2);width:var(--cw);height:calc(var(--cw) * .625 + 2px);box-sizing:border-box;margin:0;padding:12px 42px 12px 16px;overflow:auto;border-radius:16px 16px 0 0;background:rgba(13,27,34,.94);color:var(--parch);font-size:13px;line-height:1.5}
-/* phone controls: one stick at the bottom middle, for one thumb (push up for gas, pull down to brake, push left or right
-   to steer). It starts wherever the thumb lands in the lower part of the screen. Four small buttons sit along the top, or
-   down the right edge under the map when the phone is upright */
+/* phone controls, held upright: one stick at the bottom middle, for one thumb (push up for gas, pull down to brake, push
+   left or right to steer). It starts wherever the thumb lands in the lower part of the screen. Held sideways: two sticks,
+   like a game controller (below). Four small buttons sit along the top, or down the right edge under the map when the
+   phone is upright */
 #touch{position:fixed;inset:0;pointer-events:none}
 .tzone{position:absolute;left:0;right:0;bottom:0;top:56%;pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}
 .stick{position:absolute;left:50%;top:calc(100% - 92px - var(--sab));width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;background:rgba(15,30,37,.34);border:1px solid var(--gold-soft);box-shadow:inset 0 0 18px rgba(8,18,24,.35);opacity:.75;transition:opacity .15s}
@@ -253,6 +257,18 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .tbar .pitbtn{font-size:11px;letter-spacing:.04em}
 @media (orientation:portrait){.tbar{left:auto;right:calc(12px + var(--sar));top:calc(190px + var(--sat));transform:none;flex-direction:column}}
 @media (orientation:portrait) and (max-width:640px){.tbar{top:calc(140px + var(--sat))}}
+/* a phone held sideways: the left thumb steers (its knob slides only sideways) and the right thumb works gas and brake (up
+   and down only). Each stick starts where its thumb lands in its half of the screen */
+.tzone.tzl,.tzone.tzr{display:none}
+.stick.hz{width:150px;height:76px;margin:-38px 0 0 -75px;border-radius:38px}
+.stick.vt{width:76px;height:150px;margin:-75px 0 0 -38px;border-radius:38px}
+@media (orientation:landscape){
+  #tzone{display:none}
+  .tzone.tzl,.tzone.tzr{display:block;top:22%}
+  .tzone.tzl{right:50%}.tzone.tzr{left:50%}
+  .tzl .stick{left:calc(100px + var(--sal))}
+  .tzr .stick{left:calc(100% - 90px - var(--sar));top:calc(100% - 104px - var(--sab))}
+}
 /* short screens (a phone held sideways): a compact race panel, the speed dial in the bottom left corner, and menus that scroll from the top */
 @media (max-height:520px){
   #hudTL{top:calc(8px + var(--sat));left:calc(8px + var(--sal));padding:6px 10px 8px;min-width:0}
@@ -289,6 +305,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
    the track" hint shows in the middle of the screen, clear of the stick */
 @media (pointer:coarse) and (orientation:portrait){.hud #gauge{top:auto;right:auto;left:calc(10px + var(--sal));bottom:calc(14px + var(--sab));width:96px;height:96px}.hud #spd{font-size:24px}.hud #gear{bottom:7px;font-size:14px}.hud .unit{font-size:9px}}
 @media (pointer:coarse){.hud #hint{display:block;bottom:auto;top:46%}.hud #hint:empty{display:none}}
+/* a phone held sideways: the speed dial at the bottom middle, between the two sticks */
+@media (pointer:coarse) and (orientation:landscape){.hud #gauge{top:auto;right:auto;left:50%;bottom:calc(8px + var(--sab));transform:translateX(-50%)}}
 @media (max-width:480px){
 }
 /* race a friend */
@@ -345,6 +363,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 <div id="pitPanel" class="panel" hidden><p class="eyebrow">Pit stop</p><div class="pitbar"><i id="pitFill"></i></div><ul class="pitsteps"><li id="psTyres">Tyres</li><li id="psFuel">Fuel</li><li id="psRepair">Repairs</li></ul><span id="pitTime"></span></div>
 <div id="touch" hidden>
   <div class="tzone" id="tzone" aria-label="Drive with one thumb: push up for gas, pull down to brake, push left or right to steer"><div class="stick" id="stick"><span class="lbl u">GAS</span><span class="lbl d">BRAKE</span><span class="lbl l">◀</span><span class="lbl r">▶</span><div class="knob"></div></div></div>
+  <div class="tzone tzl" id="tzL" aria-label="Steer with the left thumb: slide left or right"><div class="stick hz" id="stickL"><span class="lbl l">◀</span><span class="lbl r">▶</span><div class="knob"></div></div></div>
+  <div class="tzone tzr" id="tzR" aria-label="Gas and brake with the right thumb: push up for gas, pull down to brake"><div class="stick vt" id="stickR"><span class="lbl u">GAS</span><span class="lbl d">BRAKE</span><div class="knob"></div></div></div>
   <div class="tbar"><button type="button" class="tbtn" id="tReset" aria-label="Back to the track">↺</button><button type="button" class="tbtn" id="tCam" aria-label="Change camera">◉</button><button type="button" class="tbtn" id="tSound" aria-label="Sound on or off">♪</button><button type="button" class="tbtn" id="tPause" aria-label="Pause">II</button></div>
 </div>
 
@@ -438,7 +458,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <p class="tip" id="tip-tiltOn" hidden>Steer by turning the phone like a steering wheel.</p>
     </div>
     <details class="ctl"><summary>Controls</summary>
-    <p class="touchhelp">Drive with one thumb, using the stick at the bottom middle: push up for gas, pull down to brake (and to reverse once stopped), and push left or right to steer. The stick starts wherever your thumb lands near the bottom. The small buttons put you back on the track, change the camera, turn the sound on or off, and pause.</p>
+    <p class="touchhelp">Drive with one thumb, using the stick at the bottom middle: push up for gas, pull down to brake (and to reverse once stopped), and push left or right to steer. The stick starts wherever your thumb lands near the bottom. Hold the phone sideways for two sticks, like a game controller: steer with your left thumb, gas and brake with your right. The small buttons put you back on the track, change the camera, turn the sound on or off, and pause.</p>
     <dl class="keys">
       <dt><kbd>W</kbd> or <kbd>↑</kbd></dt><dd>Accelerate</dd>
       <dt><kbd>S</kbd>, <kbd>↓</kbd> or <kbd>Space</kbd></dt><dd>Brake, then reverse when stopped</dd>
@@ -4078,12 +4098,13 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 // gives no input; the knob then follows the thumb up to 50 px away. Up is gas, down is brake (and reverse once stopped),
 // sideways steers. A small dead zone in the middle, and gentle at first (finer control of small steering). On the brake
 // side, sideways and down count separately, each up to full: with the thumb past the ring the steering is full even
-// with the brake full on, for braking hard into a turn. On the gas side one push is shared out, which keeps it calm
-function thumbStick(zone, stick, onMove) {
+// with the brake full on, for braking hard into a turn. On the gas side one push is shared out, which keeps it calm.
+// axis 'x' or 'y': a stick that moves only that way (the two sticks of a phone held sideways)
+function thumbStick(zone, stick, onMove, axis) {
   const knob = stick.querySelector('.knob'), R = 50; let id = null, ox = 0, oy = 0;
   const move = (e) => {
     if (e.pointerId !== id) return; e.preventDefault();
-    const rx = e.clientX - ox, ry = e.clientY - oy; let dx = rx, dy = ry; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
+    const rx = e.clientX - ox, ry = e.clientY - oy; let dx = axis === 'y' ? 0 : rx, dy = axis === 'x' ? 0 : ry; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
     knob.style.transform = `translate(${dx}px, ${dy}px)`; onMove(dx / R, dy / R, rx / R, ry / R);
   };
   zone.addEventListener('pointerdown', (e) => {
@@ -4098,14 +4119,22 @@ function thumbStick(zone, stick, onMove) {
 }
 const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v) - dead) / (1 - dead), 0, 1), 1.35);
 thumbStick($('tzone'), $('stick'), (x, y, rx, ry) => { if (ry > 0) { x = clamp(rx, -1, 1); y = clamp(ry, 0, 1); } touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
+// held sideways: the left stick steers and the right one works gas and brake, the same amounts as the one stick
+thumbStick($('tzL'), $('stickL'), (x) => { touch.steer = -shapeStick(x, 0.12); }, 'x');
+thumbStick($('tzR'), $('stickR'), (x, y) => { touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); }, 'y');
 const tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
 tap('tReset', () => { requestReset(); centreTilt(); }); tap('tCam', () => cycleCam()); tap('tSound', () => SFX.toggleMute()); tap('tPause', () => togglePause());
-// racing on a phone: full screen where the browser allows it (Android), held either way up
+// racing on a phone: full screen where the browser allows it (Android; an iPhone only when the game is opened from the
+// home screen), held either way up. It starts with the race. While racing, or with the phone held sideways (menus too),
+// lifting a finger brings it back if it was lost: a friend's race starting, the phone turned, or the browser leaving it.
+// (A browser only allows full screen straight after a touch, and for a finger that means as it lifts)
 function goFull() {
   if (!coarse) return;
   const el = document.documentElement;
   if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
 }
+const sideways = matchMedia('(orientation: landscape)');
+document.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch' && (sideways.matches || document.body.classList.contains('racing'))) goFull(); }, true);
 const setRacing = (on) => document.body.classList.toggle('racing', on);
 // tilt steering (an option, off at first): the phone turned like a steering wheel. The motion sensor gives the pull of gravity along the phone's own
 // axes; turned into the screen's axes (either way up), its angle within the screen is how far the wheel is turned
