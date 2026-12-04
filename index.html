@@ -4897,8 +4897,12 @@ function packCar(c) {
 }
 function netSend(dt) {
   const my = mp; if (!my || !my.inRace || (state !== 'countdown' && state !== 'race' && state !== 'finished')) return;
-  my.sendAcc += dt; if (my.sendAcc < 1 / 30) return;
-  my.sendAcc = Math.min(my.sendAcc - 1 / 30, 0.1);
+  // once every person in the race has crossed the line, nobody is racing: 4 updates a second keep the cars rolling round
+  // behind the results smooth (a car with nothing newer than 0.7 s stops), and every message to the relay counts against
+  // its free daily allowance
+  const every = cars.every((c) => !c.human || c.finished) ? 1 / 4 : 1 / 30;
+  my.sendAcc += dt; if (my.sendAcc < every) return;
+  my.sendAcc = Math.min(my.sendAcc - every, 0.1);
   if (my.role === 'guest') {
     if (!my.open) return;
     // q counts this car's updates, so a page that gets one both straight from the relay and passed on by the host keeps the newer;
