@@ -4518,19 +4518,22 @@ function showRivalsInfo() {
   el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${['Easy', 'Normal', 'Hard', 'Elite'][mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
     + (mp.dmg ? ' Damage is on: crashes slow the cars down.' : ' Damage is off.');
 }
-// the people in the lobby, each with their car's colour and their ping (the time a message takes to the host's computer and back)
+// the people in the lobby, each with their car's colour and their ping (the time a message takes to the host's computer and back).
+// A * after a friend's name: connected straight to the host's computer, not through the relay (only the host's page knows; it
+// tells the others in the lobby message)
 function renderPlayers() {
   const ul = $('lbPlayers'); ul.textContent = '';
   if (!mp) { ul.hidden = true; return; }
   const rows = mp.role === 'host'
-    ? [[0, myName || 'You'], ...mp.guests.filter((g) => g.hello).sort((a, b) => a.seat - b.seat).map((g) => [g.seat, g.name || seatName(g.seat)])]
+    ? [[0, myName || 'You', false], ...mp.guests.filter((g) => g.hello).sort((a, b) => a.seat - b.seat).map((g) => [g.seat, g.name || seatName(g.seat), g.via === 'direct'])]
     : mp.players;
   ul.hidden = rows.length === 0;
-  for (const [seat, name] of rows) {
+  for (const [seat, name, direct] of rows) {
     const li = document.createElement('li'), dot = document.createElement('span'), nm = document.createElement('span'), pg = document.createElement('span');
     dot.className = 'dot'; dot.style.background = ALL[SEAT_CAR[seat]].spec.css;
     const me = mp.role === 'host' ? seat === 0 : seat === mp.seat;
-    nm.textContent = (name || seatName(seat)) + (me ? ' (you)' : '') + (seat === 0 && !me ? ' (host)' : '');
+    nm.textContent = (name || seatName(seat)) + (direct ? ' *' : '') + (me ? ' (you)' : '') + (seat === 0 && !me ? ' (host)' : '');
+    if (direct) nm.title = 'Connected directly, not through the relay';
     pg.className = 'ping'; pg.textContent = pingText(seat);
     li.append(dot, nm, pg); ul.append(li);
   }
@@ -4685,7 +4688,7 @@ function dropGuest(my, g, announce = true) {
 }
 function sendLobby(back = false) {
   const my = mp; if (!my || my.role !== 'host') return;
-  const players = [[0, myName], ...my.guests.filter((g) => g.hello).map((g) => [g.seat, g.name])];
+  const players = [[0, myName, 0], ...my.guests.filter((g) => g.hello).map((g) => [g.seat, g.name, g.via === 'direct' ? 1 : 0])];
   const base = { t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), dmg: damageOn, players, back, live: my.inRace, votes: my.room ? voteList() : undefined };
   for (const g of my.guests) if (g.hello) guestSend(my, g, { ...base, you: g.seat });
 }
@@ -4803,7 +4806,7 @@ function onHostNet(d) {
     case 'lobby': {
       my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 3); my.dmg = d.dmg === true; my.live = d.live === true;
       if (d.you >= 1 && d.you < MAX_PLAYERS) my.seat = d.you | 0;
-      my.players = (Array.isArray(d.players) ? d.players : []).filter((p) => Array.isArray(p) && p[0] >= 0 && p[0] < MAX_PLAYERS).map((p) => [p[0] | 0, cleanName(p[1])]);
+      my.players = (Array.isArray(d.players) ? d.players : []).filter((p) => Array.isArray(p) && p[0] >= 0 && p[0] < MAX_PLAYERS).map((p) => [p[0] | 0, cleanName(p[1]), p[2] === 1]);
       for (const [s, n] of my.players) my.names[s] = n;
       if (Array.isArray(d.votes)) my.votes = d.votes.filter((v) => Array.isArray(v) && v[0] >= 0 && v[0] < MAX_PLAYERS && voteOk(v[1], v[2])).map((v) => [v[0] | 0, v[1], v[2]]);
       applyNames();
