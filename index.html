@@ -4375,7 +4375,7 @@ function newCode() { const a = new Uint32Array(6); crypto.getRandomValues(a); le
 const joinLink = (code) => `${location.href.split('#')[0]}#join=${code}`;
 
 // ---- the racing room: one link that always works ----
-// "Race friends" opens your room: a code made once and kept in this browser, in a link (.../#room=code) that can be saved
+// "Race friends" opens your room (the last one this browser was in, or a new one made the first time), in a link (.../#room=code) that can be saved
 // and opened at any time, by anyone who has it. Everyone who opens it comes into the same room on the relay. The first one
 // in hosts (their page runs the race, as with a one-off link) and the others are friends; if the host leaves, the next
 // one in hosts. Someone who comes in during a race waits in the room for the next one. In the room, and on the results,
@@ -4392,7 +4392,7 @@ const roomPage = (tr, wx, code) => `${pageFor(tr, wx)}#room=${code}`;
 function enterRoom(code) {
   if (!code) return;
   SFX.init(); clearTimeout(roomTimer); if (mp) mpClose(true);
-  roomCode = code; roomSig = '';
+  roomCode = code; roomSig = ''; store.set('windvale.room', code); // ("Race friends" comes back here: one room for the group)
   if (location.hash !== `#room=${code}`) history.replaceState(null, '', `${location.pathname}${location.search}#room=${code}`);
   showLobby('room'); lbStatus('Coming into the room…');
   roomConnect((roomEntry = { code, at: 0, fails: 0 }));
