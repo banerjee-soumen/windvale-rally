@@ -92,7 +92,7 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
   .hud #minimap{width:176px;height:176px}
 }
 /* the pit stop panel, at the bottom middle over the pit garage */
-#pitPanel{position:fixed;left:50%;bottom:calc(56px + var(--sab));transform:translateX(-50%);z-index:5;padding:12px 18px 14px;min-width:240px;text-align:center}
+#pitPanel{position:fixed;left:50%;bottom:calc(56px + var(--sab));transform:translateX(-50%);z-index:5;pointer-events:none;padding:12px 18px 14px;min-width:240px;text-align:center}
 #pitPanel .eyebrow{margin:0 0 8px}
 .pitbar{height:8px;border-radius:4px;background:rgba(247,240,220,.18);overflow:hidden}.pitbar i{display:block;height:100%;width:0;background:var(--gold)}
 .pitsteps{list-style:none;display:flex;gap:14px;justify-content:center;margin:10px 0 4px;padding:0;font-weight:800;font-size:14px;color:var(--muted)}
@@ -258,13 +258,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 @media (orientation:portrait){.tbar{left:auto;right:calc(12px + var(--sar));top:calc(190px + var(--sat));transform:none;flex-direction:column}}
 @media (orientation:portrait) and (max-width:640px){.tbar{top:calc(140px + var(--sat))}}
 /* a phone held sideways: the left thumb steers (its knob slides only sideways) and the right thumb works gas and brake (up
-   and down only). Each stick starts where its thumb lands in its half of the screen */
+   and down only). A thumb anywhere in its half of the screen works its stick; the sticks drawn stay where they are */
 .tzone.tzl,.tzone.tzr{display:none}
 .stick.hz{width:150px;height:76px;margin:-38px 0 0 -75px;border-radius:38px}
 .stick.vt{width:76px;height:150px;margin:-75px 0 0 -38px;border-radius:38px}
 @media (orientation:landscape){
   #tzone{display:none}
-  .tzone.tzl,.tzone.tzr{display:block;top:22%}
+  .tzone.tzl,.tzone.tzr{display:block;top:0}
   .tzone.tzl{right:50%}.tzone.tzr{left:50%}
   .tzl .stick{left:calc(100px + var(--sal))}
   .tzr .stick{left:calc(100% - 90px - var(--sar));top:calc(100% - 104px - var(--sab))}
@@ -4099,23 +4099,32 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 // sideways steers. A small dead zone in the middle, and gentle at first (finer control of small steering). On the brake
 // side, sideways and down count separately, each up to full: with the thumb past the ring the steering is full even
 // with the brake full on, for braking hard into a turn. On the gas side one push is shared out, which keeps it calm.
-// axis 'x' or 'y': a stick that moves only that way (the two sticks of a phone held sideways)
+// axis 'x' or 'y': one of the two sticks of a phone held sideways, which moves only that way. Its zone is a whole half of
+// the screen, and the stick drawn stays put (its knob shows the push). A thumb is measured from where it landed, and one
+// that goes past the edge drags that point along with it, so turning back answers at once (not only after coming back
+// past the edge). The thumb is followed anywhere on the page until it lifts, even outside its zone
 function thumbStick(zone, stick, onMove, axis) {
   const knob = stick.querySelector('.knob'), R = 50; let id = null, ox = 0, oy = 0;
   const move = (e) => {
     if (e.pointerId !== id) return; e.preventDefault();
-    const rx = e.clientX - ox, ry = e.clientY - oy; let dx = axis === 'y' ? 0 : rx, dy = axis === 'x' ? 0 : ry; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
+    let rx = e.clientX - ox, ry = e.clientY - oy;
+    if (axis === 'x' && Math.abs(rx) > R) { const s = rx - Math.sign(rx) * R; ox += s; rx -= s; }
+    if (axis === 'y' && Math.abs(ry) > R) { const s = ry - Math.sign(ry) * R; oy += s; ry -= s; }
+    let dx = axis === 'y' ? 0 : rx, dy = axis === 'x' ? 0 : ry; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; }
     knob.style.transform = `translate(${dx}px, ${dy}px)`; onMove(dx / R, dy / R, rx / R, ry / R);
   };
   zone.addEventListener('pointerdown', (e) => {
     if (id !== null) return; e.preventDefault(); id = e.pointerId;
     try { zone.setPointerCapture(id); } catch (err) { /* ignore */ }
-    const r = zone.getBoundingClientRect(); ox = e.clientX; oy = e.clientY;
-    stick.style.left = `${ox - r.left}px`; stick.style.top = `${oy - r.top}px`; stick.classList.add('on'); move(e);
+    ox = e.clientX; oy = e.clientY;
+    if (!axis) { const r = zone.getBoundingClientRect(); stick.style.left = `${ox - r.left}px`; stick.style.top = `${oy - r.top}px`; }
+    stick.classList.add('on'); move(e);
   });
-  zone.addEventListener('pointermove', move);
+  // moves and lifts are heard on the whole page. (Not "lost capture": a finger that lands on the drawn stick is first
+  // held by it, and handing it to the zone raised "lost capture", which ended the stick at once)
+  addEventListener('pointermove', move, { passive: false });
   const end = (e) => { if (e.pointerId !== id) return; id = null; stick.style.left = stick.style.top = ''; knob.style.transform = ''; stick.classList.remove('on'); onMove(0, 0, 0, 0); };
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(ev, end);
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, end);
 }
 const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v) - dead) / (1 - dead), 0, 1), 1.35);
 thumbStick($('tzone'), $('stick'), (x, y, rx, ry) => { if (ry > 0) { x = clamp(rx, -1, 1); y = clamp(ry, 0, 1); } touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
