@@ -99,6 +99,9 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 .pitsteps li.done{color:var(--leaf)}.pitsteps li.done::before{content:'✓ '}
 #pitTime{font-variant-numeric:tabular-nums;font-weight:800;color:var(--parch);font-size:13px}
 #mapWrap{position:absolute;top:calc(14px + var(--sat));right:calc(14px + var(--sar));padding:6px;border-radius:14px}
+/* the rear-view mirror: the picture is drawn into the game's canvas underneath; this is its frame */
+#mirror{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);width:min(30vw,420px);aspect-ratio:3.6/1;border:2px solid var(--gold-soft);border-radius:10px;box-shadow:0 6px 18px rgba(8,18,24,.35);pointer-events:none}
+@media (max-width:640px){#mirror{top:calc(8px + var(--sat));width:34vw}}
 #minimap{display:block;width:150px;height:150px}
 #gauge{position:absolute;right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));width:150px;height:150px;border-radius:50%;display:grid;place-items:center}
 #gauge svg{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
@@ -344,6 +347,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <ol id="board" aria-label="Race order"></ol>
   </div>
   <div id="mapWrap" class="panel"><canvas id="minimap" width="220" height="220"></canvas></div>
+  <div id="mirror" hidden></div>
   <div id="gauge" class="panel">
     <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="50"></circle><circle id="rpmArc" class="rpm" cx="60" cy="60" r="50"></circle></svg>
     <div class="readout"><div id="spd">0</div><div class="unit">km/h</div></div>
@@ -453,6 +457,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <p class="tip" id="tip-fuelOn" hidden>A full tank lasts about 13 minutes. Refill at a pit stop; run dry and the car crawls.</p>
       <div class="trow"><label for="rline" class="tlbl">Racing line</label><button type="button" class="ibtn" aria-label="About racing line" aria-expanded="false" aria-controls="tip-rline">i</button><input type="checkbox" class="sw" id="rline" role="switch"></div>
       <p class="tip" id="tip-rline" hidden>Shows the fastest line ahead. Green: fine. Yellow: brake soon. Red: brake now.</p>
+      <div class="trow"><label for="mirrorOn" class="tlbl">Mirror</label><button type="button" class="ibtn" aria-label="About mirror" aria-expanded="false" aria-controls="tip-mirrorOn">i</button><input type="checkbox" class="sw" id="mirrorOn" role="switch" checked></div>
+      <p class="tip" id="tip-mirrorOn" hidden>A rear-view mirror at the top of the screen, to see who is behind you.</p>
       <div class="trow"><label for="fpsOn" class="tlbl">Frames per second</label><button type="button" class="ibtn" aria-label="About frames per second" aria-expanded="false" aria-controls="tip-fpsOn">i</button><input type="checkbox" class="sw" id="fpsOn" role="switch"></div>
       <p class="tip" id="tip-fpsOn" hidden>How many pictures a second the game draws. 60 is smooth; under 30 feels jerky.</p>
       <div class="trow"><label for="rumbleOn" class="tlbl">Controller rumble</label><button type="button" class="ibtn" aria-label="About controller rumble" aria-expanded="false" aria-controls="tip-rumbleOn">i</button><input type="checkbox" class="sw" id="rumbleOn" role="switch" checked></div>
@@ -1340,6 +1346,37 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY_HOR);
 scene.fog = new THREE.Fog(SKY_HOR, FOG_NEAR, FOG_FAR);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 5000);
+// the rear-view mirror: the view back from just behind the player's car, drawn into a small off-screen picture after the main
+// one (its shadows reused), then shown flipped left to right, as a mirror shows it, in the frame at the top of the screen. On a
+// phone the picture is redrawn every other frame, to spare it
+const mirror = (() => {
+  const cam = new THREE.PerspectiveCamera(40, 3.6, 0.5, 900), rt = new THREE.WebGLRenderTarget(4, 4);
+  const oCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1), oScene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: rt.texture, depthTest: false, depthWrite: false }));
+  oScene.add(quad);
+  let n = 0;
+  return function draw(show) {
+    const el = $('mirror');
+    if (el.hidden !== !show) el.hidden = !show;
+    if (!show) return;
+    const r = el.getBoundingClientRect(), b = 2; // (inside the frame's border)
+    const w = r.width - 2 * b, h = r.height - 2 * b; if (w < 8 || h < 4) return;
+    const pr = renderer.getPixelRatio(), pw = Math.round(w * pr), ph = Math.round(h * pr);
+    if (rt.width !== pw || rt.height !== ph) { rt.setSize(pw, ph); n = 0; }
+    if (!coarse || (n++ & 1) === 0) {
+      const c = player, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), back = CAR_HL + 0.3;
+      cam.position.set(c.x - sy * back, c.y + 1.15, c.z - cy * back);
+      cam.lookAt(c.x - sy * 40, c.y + 0.6, c.z - cy * 40);
+      if (Math.abs(cam.aspect - w / h) > 1e-3) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+      renderer.shadowMap.autoUpdate = auto;
+    }
+    if (oCam.right !== innerWidth || oCam.top !== innerHeight) { oCam.right = innerWidth; oCam.top = innerHeight; oCam.updateProjectionMatrix(); }
+    quad.position.set(r.left + r.width / 2, innerHeight - (r.top + r.height / 2), 0); quad.scale.set(-w, h, 1); // (flipped)
+    const ac = renderer.autoClear; renderer.autoClear = false; renderer.clearDepth(); renderer.render(oScene, oCam); renderer.autoClear = ac;
+  };
+})();
 
 // daylight; or at sunset a low, warm sun in the south-west and a soft lavender sky light
 // (rain and snow: soft light from the whole grey sky, and a weak, cool sun)
@@ -1536,7 +1573,7 @@ if (TRACK.tarmac) {
 // whether your speed now suits each bit of it, against the speed the tyres allow there (the grip-limit plan the rivals
 // use): green if you would need to brake only gently, or not at all, to be at that speed by then; yellow where you would
 // need to brake firmly; red where you are too fast to make it even braking hard
-let lineOn = false;
+let lineOn = false, mirrorOn = true;
 const lineView = (() => {
   const pos = new Float32Array(N * 6), col = new Float32Array(N * 6), alpha = new Float32Array(N * 2), HALFW = 0.55;
   for (let i = 0; i < N; i++) for (let s = 0; s < 2; s++) {
@@ -3348,8 +3385,11 @@ function stepCar(c, dt) {
   // edge of the world
   for (const k of ['x', 'z']) if (Math.abs(c[k]) > HALF - 25) { c[k] = Math.sign(c[k]) * (HALF - 25); const vk = k === 'x' ? 'vx' : 'vz'; c[vk] *= -0.3; }
 }
-// the slipstream: close behind another car and in line with it, at speed, the air drags less: 40% less right behind it,
-// fading to nothing 30 m back, and weaker off to one side
+// the slipstream: close behind another car and in line with it, at speed, the air drags less: 60% less right behind it,
+// fading to nothing 60 m back, and weaker off to one side (out to 3 m). (It was 40% and 30 m: too weak to matter; the player
+// asked for a much stronger one. Cars top out at about 160 km/h held back by the air, well short of the rev limit, so less
+// drag means a real gain down a straight)
+const DRAFT = { max: 0.6, reach: 60, side: 3 };
 function slipstream(c) {
   c.draft = 0;
   if (Math.hypot(c.vx, c.vz) < 15) return;
@@ -3357,8 +3397,8 @@ function slipstream(c) {
   for (const o of cars) {
     if (o === c || o.inPit || Math.abs(o.y - c.y) > 3) continue; // (not a car on the other road, at a bridge)
     const dx = o.x - c.x, dz = o.z - c.z, ahead = dx * sy + dz * cy, side = Math.abs(dx * cy - dz * sy);
-    if (ahead < 3 || ahead > 30 || side > 2.2) continue;
-    c.draft = Math.max(c.draft, 0.4 * clamp(1 - (ahead - 4) / 26, 0, 1) * (1 - (side / 2.2) * 0.6));
+    if (ahead < 3 || ahead > DRAFT.reach || side > DRAFT.side) continue;
+    c.draft = Math.max(c.draft, DRAFT.max * clamp(1 - (ahead - 4) / (DRAFT.reach - 4), 0, 1) * (1 - (side / DRAFT.side) * 0.6));
   }
 }
 function holdCar(c, dt) {
@@ -4696,6 +4736,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   else if (e.code === 'KeyF') { fpsOn = !fpsOn; $('fpsOn').checked = fpsOn; showFps(); saveSettings(); showMsg(fpsOn ? 'Frame counter on' : 'Frame counter off', 0.9); }
   else if (e.code === 'KeyL') { lineOn = !lineOn; $('rline').checked = lineOn; saveSettings(); showMsg(lineOn ? 'Racing line on' : 'Racing line off', 0.9); }
+  else if (e.code === 'KeyV') { mirrorOn = !mirrorOn; $('mirrorOn').checked = mirrorOn; saveSettings(); showMsg(mirrorOn ? 'Mirror on' : 'Mirror off', 0.9); }
   else if (e.code === 'Enter' && state === 'menu' && !$('menu').hidden && !(e.target instanceof HTMLButtonElement)) goRace(false);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -4799,7 +4840,7 @@ document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e
   e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
 }));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -4812,7 +4853,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -5752,7 +5793,7 @@ function updateHUD(dt) {
   boardT -= dt; if (boardT <= 0) { boardT = 0.2; drawBoard(); }
   const stuck = state === 'race' && !player.auto && (player.stuckT > 3 || player.offT > 2.5);
   const hint = $('hint'); hint.classList.toggle('loud', stuck);
-  setText('hint', stuck ? (coarse ? 'Tap ↺ to get back on the track' : 'Press R to get back on the track') : coarse ? '' : `R back to track · C camera · M sound · P ${mp?.inRace ? 'menu' : 'pause'} · L line`);
+  setText('hint', stuck ? (coarse ? 'Tap ↺ to get back on the track' : 'Press R to get back on the track') : coarse ? '' : `R back to track · C camera · M sound · P ${mp?.inRace ? 'menu' : 'pause'} · L line · V mirror`);
   if (player.wrongT > 1 && msgT <= 0) showMsg('Wrong way', 0.6, 'warn');
 }
 
@@ -5977,7 +6018,7 @@ function frame(now) {
   stepFrame(dt);
 }
 function stepFrame(dt) {
-  if (state === 'paused') { pollPad(); if (pitView) renderer.render(pitStage.scene, pitStage.cam); else renderer.render(scene, camera); return; }
+  if (state === 'paused') { pollPad(); if (pitView) renderer.render(pitStage.scene, pitStage.cam); else renderer.render(scene, camera); mirror(mirrorOn && !pitView && !!player); return; }
   clock += dt; TIME.value = clock; resetCool -= dt;
   pollPad();
   if (state === 'countdown') {
@@ -6005,6 +6046,7 @@ function stepFrame(dt) {
   updateHUD(dt); updateAudio();
   netSend(dt);
   if (pitView) { updatePitView(dt); renderer.render(pitStage.scene, pitStage.cam); } else renderer.render(scene, camera);
+  mirror(mirrorOn && !pitView && !!player && (state === 'race' || state === 'countdown' || state === 'finished'));
 }
 function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); P_SCALE.value = renderer.getPixelRatio() * innerHeight * 0.9; }
 addEventListener('resize', onResize); onResize();
@@ -6017,7 +6059,7 @@ window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, get cars() { return cars;
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
