@@ -3223,8 +3223,12 @@ function stepCar(c, dt) {
     const Nr = Math.max(0.15 * P.m * G, (P.m * G * P.a + P.m * c.ax * P.h) / L) + fd * 0.55;
     const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * SURF.brake * P.m * G;
     const muF = mu * (1 - 0.22 * c.dmg), muR = mu * P.muR; // bent front suspension: up to 22% less grip for turning
-    const bF = Math.min(brakeF * 0.68, 0.85 * muF * Nf) * sgn * lowK;
-    const bR = Math.min(brakeF * 0.32, 0.85 * muR * Nr) * sgn * lowK;
+    // the brakes are set up like a race car's: most of the braking at the front, and the rear brakes held back to well short
+    // of what the rear tyres can take, so they keep about 80% of their grip for cornering even braking hard. (With a third of
+    // the braking at the back, the weight thrown forward left the rear tyres so little to hold with that braking with a
+    // touch of steering spun the car)
+    const bF = Math.min(brakeF * 0.75, 0.85 * muF * Nf) * sgn * lowK;
+    const bR = Math.min(brakeF * 0.25, 0.6 * muR * Nr) * sgn * lowK;
     let Fxr;
     if (c.in.hb) Fxr = -sgn * 0.8 * muR * Nr * lowK;
     else {
@@ -3235,7 +3239,7 @@ function stepCar(c, dt) {
     // how much of the rear tyres' grip the power asks for, and of the front tyres' grip the brakes ask for: 1 is right at
     // the limit; above it the wheels would spin, or lock. (For the tyre wear, and the player's controller rumble)
     c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
-    c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.68) / (0.85 * muF * Nf) : 0;
+    c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.75) / (0.85 * muF * Nf) : 0;
     const Fxf = -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
     const Df = Math.sqrt(Math.max(0, (muF * Nf) ** 2 - Fxf * Fxf));
@@ -3261,8 +3265,8 @@ function stepCar(c, dt) {
     Fl = Fyr + fy - cd * speed * vl;
     if (brakeAmt > 0.05 && vabs < 0.8) Ff -= vf * P.m * 6 * brakeAmt;
     tau = P.a * fy - P.b * Fyr;
-    // on a phone, a stability helper: once the back starts to slide, the spin is eased back towards the turn the steering asks
-    // for (no more than the grip allows), the harder the more it slides
+    // a stability helper (on a phone, and with Driving help on a controller or keyboard): once the back starts to slide, the
+    // spin is eased back towards the turn the steering asks for (no more than the grip allows), the harder the more it slides
     if (c.steady && vabs > 5) {
       const lim = (mu * G * 1.1) / vabs, want = clamp((vf * Math.tan(c.steer)) / L, -lim, lim), slide = clamp((Math.abs(c.slipR) - 0.06) / 0.1, 0, 1);
       if (slide > 0) tau -= (c.w - want) * P.I * 6 * c.steady * slide;
@@ -3875,9 +3879,10 @@ function resetRace() {
     Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
     // played on a phone: the steering assist (with a gentler lift-off and an anti-spin helper, see playerTarget and stepCar)
-    // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full)
+    // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full). On a controller or keyboard,
+    // Driving help brings the gentler lift-off and the anti-spin helper too, at half strength
     const phone = c.isPlayer && coarse;
-    c.steerAssist = phone ? assistSteer : 0; c.steady = STEER_LV[c.steerAssist]; c.brakeAssist = phone ? assistPedal : 0;
+    c.steerAssist = phone ? assistSteer : 0; c.steady = phone ? STEER_LV[c.steerAssist] : c.isPlayer && assistOn ? 0.5 : 0; c.brakeAssist = phone ? assistPedal : 0;
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
