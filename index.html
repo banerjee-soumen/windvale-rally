@@ -3601,9 +3601,10 @@ function brakeHelp(c, v, h = BRAKE_HELP) {
 // how often it may then switch to the other side, and whether it tucks into the slipstream of the car ahead on purpose
 const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.4, 0.5, 0.6], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
 // bolder racing, a test (the player's idea, December 2026), with &bold=on in the link: rivals take every chance to attack, dive
-// from further back (12 m, nose to tail), and don't back out of a move (not gaining, not near enough at the braking point, no
-// overlap by the turn-in, or past the apex); and no calm first corner. Kept: the rules that stop them driving into another car
-// (the gap behind it, a car's width beside it, the mirror before moving across, backing out when the inside closes)
+// from further back (12 m, nose to tail), and don't back out of a move (not near enough at the braking point, no overlap by the
+// turn-in, or past the apex); and no calm first corner. Kept: dropping back into the slipstream when not gaining on a straight
+// (out of the tow it only fell further back), and the rules that stop them driving into another car (the gap behind it, a car's
+// width beside it, the mirror before moving across, backing out when the inside closes)
 const BOLD = new URLSearchParams(location.search).get('bold') === 'on';
 const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true, true, true];
 // how far back (m, from its nose to the other car's tail) a rival may be to look for a pass on a straight, and how near it
@@ -3848,7 +3849,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     c.tacT += dt;
     if (gT < -(2 * CAR_HL + 1)) endPlan(c, 'done'); // clear past: back to the racing line
     else if (gT > c.tacG0 + 6 || gT > 22) endPlan(c, 'giveup', 1); // it is pulling away
-    else if (!BOLD && (c.tacSlow = !c.tacDive && vf - closing(T) < 0.3 && gT > 2 * CAR_HL && toBrake > vf * 1.6 ? (c.tacSlow || 0) + dt : 0) > 1) endPlan(c, 'giveup', 2, 0.3); // not gaining: back into its slipstream
+    else if ((c.tacSlow = !c.tacDive && vf - closing(T) < 0.3 && gT > 2 * CAR_HL && toBrake > vf * 1.6 ? (c.tacSlow || 0) + dt : 0) > 1) endPlan(c, 'giveup', 2, 0.3); // not gaining: back into its slipstream
     else if (toBrake < 8 || !straight) { // the braking point: near enough on the inside, or alongside on the outside, goes on into the corner
       const ok = C && (calm ? ins && gT < CAR_HL : ins ? gT < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid)) : gT < CAR_HL + 1 && outsideOK(C, sk));
       if (ok) { c.tac = 1; c.tacC = cid; traceEvent(c, 'dive', s); } else endPlan(c, 'giveup', 3);
@@ -3888,9 +3889,11 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   else if (c.tac === 0 || c.tac === 5) {
     const o = ahead, g = gapA, key = cid * 8 + (o ? o.id : 0);
     if (o && straight && C && g < 2 * CAR_HL + (BOLD ? 14 : Math.max(9, DIVE_REACH[difficulty] + 2)) && c.atkCool <= 0 && vf - closing(o) < 10) { // (a crawling car is steered round instead, below)
-      // a car length or two behind on a straight: pull out to pass when clearly quicker, with straight enough left to get
-      // alongside before braking; or, right on its tail as the braking point nears, to dive down the inside
-      const dv = vf - closing(o), drag = c.atkTry !== key && dv > (calm ? 2.5 : 1.5) && (1.4 * vf * (g - CAR_HL)) / dv < toBrake;
+      // a car length or two behind on a straight: pull out to pass when quicker, with straight enough left to get alongside
+      // before braking; or, right on its tail as the braking point nears, to dive down the inside. Out of a slipstream, only
+      // from right on its tail (nose within 5 m of its tail), still closing: the speed it has in the tow carries it past (pulled
+      // out from 9 m back, as it was, it lost the tow halfway, fell back, and never got alongside); much quicker, from further
+      const dv = vf - closing(o), drag = c.atkTry !== key && dv > (calm ? 2.5 : 1) && (g - 2 * CAR_HL < 5 || dv > 4) && (1.4 * vf * (g - CAR_HL)) / dv < toBrake;
       const soon = toBrake < vf * 2.2 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
       const dive = c.diveTry !== key && !calm && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need;
       const wide = c.diveTry !== key && !calm && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && roomBy(o, C.ins) < need && outsideOK(C, sk) && roomBy(o, -C.ins) >= need;
@@ -3952,7 +3955,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     : c.tac === 6 && T2 ? c.tacSide * Math.min(inEdge(c.idx, c.tacSide), Math.max(c.tacSide * T2.lat + needIn + 0.15, c.tacSide * c.lat)) // up the inside of it (or further in, where it already is), the wheels at most at the road's edge
     : c.tac === 3 && T2 ? clamp(c.tacSide * Math.max(c.tacSide * (T2.lat + c.tacSide * (2 * CAR_HW + 0.8)), c.tacSide * c.lat), -RL_LIM, RL_LIM) // beside it (or wider, where it already is)
     : c.isPlayer && c.wideTest && CI ? onRoadLat(c.idx, RL[c.idx] - CI.ins * c.wideTest) // (for testing: the player's car, driven by the computer, can run wide in corners)
-    : c.tac === 5 && T2 ? clamp(RL[c.idx] + clamp(T2.lat - RL[T2.idx], -2, 2), Math.min(-RL_LIM, RL[c.idx]), Math.max(RL_LIM, RL[c.idx])) // in its slipstream: the racing line, as far off it as the car ahead is (2 m at most, and no nearer the road's edge than the line)
+    : c.tac === 5 && T2 ? clamp(RL[c.idx] + clamp(T2.lat - RL[T2.idx], -3, 3), Math.min(-RL_LIM, RL[c.idx]), Math.max(RL_LIM, RL[c.idx])) // in its slipstream: the racing line, as far off it as the car ahead is (3 m at most, and no nearer the road's edge than the line), to stay in its wake
     : RL[c.idx];
   let why = c.gridHold ? 'grid' : c.tac && c.tac !== 4 ? 'plan' : 'line';
   if (slowInWay) { // round it on the side this car is already on, if there is room there (crossing in front of it is worse)
