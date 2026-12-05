@@ -3965,7 +3965,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // following the racing line (in a slipstream, a little off it, by dev): its shape is followed further ahead, where the car aims
   const free = !c.tac || c.tac === 4 || c.tac === 5 || c.isPlayer || (diving && diveRoom) || lineOut6, dev = c.tac === 5 || c.isPlayer ? wantLat - RL[c.idx] : 0;
   const defOnLine = c.tac === 2 && c.tacSide * DRL[c.idx] >= c.tacSide * c.defLat; // (defending, where the defensive line has come in past its spot: it follows that line's shape)
-  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !held && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
+  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !held && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, alongside: held && !squeezed && (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
@@ -3984,6 +3984,9 @@ function aiTarget(c, dt) {
   if (wide) { c.dev = approach(c.dev, c.errSide * 2.5, rate * 1.4); c.hold = LN[j] + c.dev; }
   else if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = LN[j] + c.dev; }
   else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - LN[j]; }
+  // (held a car's width off its line by a car alongside, it follows the line's shape that far off it, moving across with the
+  // other car, at the speeds of a path beside the line: as two cars go side by side through a bend. Holding one place across
+  // the road instead, at a fixed lane's speeds, a rival beside the player into Spa's Eau Rouge braked to 85 km/h and spun)
   // drifting away from the racing line towards the road edge (the line itself sweeps across the road through a corner, so
   // what counts is the drift from it), and less than about 0.8 s from the edge: aim further in (and, below, ease off the pedals)
   const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((LN[W(c.idx + 2)] - LN[W(c.idx - 2)]) / (4 * DS)) * vf;
@@ -3994,7 +3997,7 @@ function aiTarget(c, dt) {
   // or the place it holds, kept as the aim above is), turning as much as that path bends just ahead, a quarter of a second
   // on (so the wheels are turned in time), plus a correction for how far it is off the path and for the way it is heading
   // against the path's way. Like a real driver placing the car, not aiming at a point 20 m ahead and cutting the corner
-  const pull = Math.sign(c.lat) * 3 * edgeRisk, tgt = (i) => clamp((plan.onLine || wide ? LN[i] + c.dev : c.hold) - pull, wide ? -WIDE_LIM : -Math.max(EDGE_R[i], -LN[i]), wide ? WIDE_LIM : Math.max(EDGE_L[i], LN[i]));
+  const pull = Math.sign(c.lat) * 3 * edgeRisk, tgt = (i) => clamp((plan.onLine || wide || plan.alongside ? LN[i] + c.dev : c.hold) - pull, wide ? -WIDE_LIM : -Math.max(EDGE_R[i], -LN[i]), wide ? WIDE_LIM : Math.max(EDGE_L[i], LN[i]));
   const px = (i) => TX[i] + NX[i] * tgt(i), pz = (i) => TZ[i] + NZ[i] * tgt(i), i0 = c.idx, iA = W(i0 - 1), iB = W(i0 + 2);
   const frac = ((c.x - TX[i0]) * FX[i0] + (c.z - TZ[i0]) * FZ[i0]) / DS, offP = tgt(i0) + clamp(frac, -1, 1) * (tgt(W(i0 + 1)) - tgt(i0)) - c.lat; // (offP: + the path is to its left)
   const head = Math.atan2(px(iB) - px(iA), pz(iB) - pz(iA)), headErr = angDiff(head, speed > 3 ? Math.atan2(c.vx, c.vz) : c.yaw); // (+: the path heads to its left)
@@ -4032,7 +4035,7 @@ function aiTarget(c, dt) {
   // allow, where it is and where it is heading (a dive and a defence have speed tables of their own). And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
   // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
   const sk = sk0 * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1) * (1 + (SNOWING ? 0.5 : 1) * PUSH_MAX[difficulty] * plan.pushF), LIM = limits(plan.dive ? 10 : plan.def ? 11 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
-  const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || c.rejoinT > 0 ? false : !plan.onLine || offNow > (TRACK.alpine ? 2.5 : 4), skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
+  const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || plan.alongside || c.rejoinT > 0 ? false : !plan.onLine || offNow > (TRACK.alpine ? 2.5 : 4), skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
   const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
   // (off the line, how far off it is measured where the car is now, and where it aims, and kept as that distance from the line
   // at each point looked at: the line swings across the road through a corner, so the car's place across the road, set
