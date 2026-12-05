@@ -3776,7 +3776,11 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     const wide = ((c.tac === 1 || c.tac === 3 || c.tac === 6) && o === c.tacTgt) || crawl ? 2.3 : 2.3 + Math.min(1.5, 0.2 * Math.max(0, vf - ov)); // (not the car it is going past on purpose, nor a slow one)
     const inLine = Math.abs(o.lat - c.lat) < wide;
     if (dp > 0 && dp < Math.max(40, vf * 2.5) && (inLine || Math.abs(o.lat - (c.wantLat ?? c.lat)) < 2.3)) { // (looking further ahead at speed)
-      const room = dp - 2 * CAR_HL - ((c.tac === 5 && o === c.tacTgt ? 0.5 + 0.05 * Math.max(vf, 0) : 1.2 + 0.1 * Math.max(vf, 0)) + (calm ? 1.5 : 0));
+      // (tucked in right behind it, in line and closing slowly, the slipstream's gap, as in a tow, in a corner too: with the
+      // stronger slipstream, a rival held further back braked hard in a corner taken flat, Spa's Raidillon, and had nothing left
+      // to attack with down the straight after)
+      const tucked = (c.tac === 5 && o === c.tacTgt) || (Math.abs(o.lat - c.lat) < 1.2 && vf - ov < 3);
+      const room = dp - 2 * CAR_HL - ((tucked ? 0.5 + 0.05 * Math.max(vf, 0) : 1.2 + 0.1 * Math.max(vf, 0)) + (calm ? 1.5 : 0));
       const safe = (r) => (r > 0 ? ov + Math.sqrt(10 * r) : ov + r * 1.5);
       let v = safe(room);
       if (c.tac === 4 && o === c.tacTgt && toBrake > 5 && !IN_CORNER[c.idx]) v = Math.min(v, Math.max(safe(room - SWB_GAP), ov - 0.5)); // (the switchback's extra room: by easing off, never slower than it)
@@ -4013,8 +4017,11 @@ function aiTarget(c, dt) {
     const dirF = Math.atan2(vl + c.w * P.a, vf);
     d = clamp(dirF + slipNeed + AIT.yawK * (vf * kCmd - c.w), -0.6, 0.6);
     // and steer to the tyres' limit, not past it: the front tyres grip best when they point about 7° off the way they are
-    // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed)
-    const dc = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); short = Math.abs(d - dc); d = dc;
+    // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed). Short of the turn (and so
+    // lifting, below) only when the turn itself needs more than that, not for the moment's extra lock while the car catches
+    // up with a change of direction: flicking from left to right up Spa's Raidillon at 150 km/h, that made rivals lift and
+    // brake where they could go flat
+    d = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); short = Math.max(0, Math.abs(slipNeed) - AIT.slipF);
   } else { const dmax = 0.62 / (1 + Math.abs(vf) / 22); d = clamp(d, -dmax, dmax); }
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
