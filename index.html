@@ -830,9 +830,26 @@ const LINE_C = cornerSpeeds((i) => RL[i]); // along the racing line
 // along five fixed lanes across the road, for a rival holding a place across the road to pass or defend (its path then
 // curves with the road itself)
 const LANE_LATS = [-RL_LIM, -RL_LIM / 2, 0, RL_LIM / 2, RL_LIM], LANE_C = LANE_LATS.map((l) => cornerSpeeds(() => l));
-// and along paths beside the racing line, 4 and 8 m to either side (kept within the road), for a rival that has drifted a
-// little off the line: in a corner, a path just outside the line bends a little less than the line, one inside a little more
-const SIDE_OFFS = [-8, -4, 0, 4, 8], SIDE_C = SIDE_OFFS.map((o) => (o === 0 ? LINE_C : cornerSpeeds((i) => onRoadLat(i, RL[i] + o))));
+// and along paths beside the racing line, 4 and 8 m to either side, for a rival that has drifted a little off the line: each
+// keeps that far from the line where the road allows, along its edge where it doesn't, and is then rounded off where it meets
+// the edge, as a car would drive it (in a corner, a path just outside the line bends a little less than the line, one inside
+// a little more; one pushed out to the edge on the way out of a corner, more). Unrounded, the sudden corners where a path met
+// the edge made a rival a metre or two wide brake hard in a kink taken flat (Spa's Eau Rouge). On the narrow mountain road
+// they stay unrounded: the extra caution keeps a rival held wide by another car off the rock walls
+const SIDE_OFFS = [-8, -4, 0, 4, 8], SIDE_C = SIDE_OFFS.map((o) => (o === 0 ? LINE_C : cornerSpeeds(TRACK.alpine ? (i) => onRoadLat(i, RL[i] + o) : sidePath(o))));
+function sidePath(o) {
+  const D = new Float32Array(N), px = new Float32Array(N), pz = new Float32Array(N);
+  for (let i = 0; i < N; i++) D[i] = onRoadLat(i, RL[i] + o);
+  for (const [s, iters] of [[4, 30], [2, 40], [1, 40]]) for (let it = 0; it < iters; it++) {
+    for (let i = 0; i < N; i++) { px[i] = TX[i] + NX[i] * D[i]; pz[i] = TZ[i] + NZ[i] * D[i]; }
+    for (let i = 0; i < N; i++) {
+      const a2 = W(i - 2 * s), a1 = W(i - s), b1 = W(i + s), b2 = W(i + 2 * s);
+      const dx = px[a2] - 4 * px[a1] + 6 * px[i] - 4 * px[b1] + px[b2], dz = pz[a2] - 4 * pz[a1] + 6 * pz[i] - 4 * pz[b1] + pz[b2];
+      D[i] = onRoadLat(i, D[i] - (dx * NX[i] + dz * NZ[i]) * 0.1);
+    }
+  }
+  return (i) => D[i];
+}
 const limCache = new Map();
 // a dive down the inside of another car: about a car's width inside the racing line, it turns tighter (corners 5% slower),
 // and its driver brakes later and harder: 15% over the usual full braking rate on dry tarmac (the tyres can give about 40% more),
@@ -3773,16 +3790,20 @@ function aiTarget(c, dt) {
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
   // A little off the line while following it, or beside or behind another car on a straight, no faster than the paths beside
-  // the line allow. Holding a place across the road (to pass), or well off the line, also no faster than the fixed lanes
+  // the line allow. Holding a place across the road (to pass, or kept off its line by another car), or well off the line (over 4 m; 2.5 m on the narrow mountain road), also no faster than the fixed lanes
   // allow, where it is and where it is heading (a dive and a defence have speed tables of their own). And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
   // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
   const sk = sk0 * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(plan.dive ? 10 : plan.def ? 11 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
-  const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || c.rejoinT > 0 ? false : !plan.onLine || offNow > 2.5, skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
+  const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || c.rejoinT > 0 ? false : !plan.onLine || offNow > (TRACK.alpine ? 2.5 : 4), skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
   const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
+  // (off the line, how far off it is measured where the car is now, and where it aims, and kept as that distance from the line
+  // at each point looked at: the line swings across the road through a corner, so the car's place across the road, set
+  // against the line a few metres on, would look far off it when it is not: in Spa's Eau Rouge, braking for a kink taken flat)
+  const offL = c.lat - RL[c.idx];
   let vt = 1e9;
   for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) {
     const i = W(c.idx + k); let v = LIM[i];
-    if (off && !plan.dive && !plan.def) v = Math.min(v, sideLimit(i, c.lat, skNow), sideLimit(i, c.hold, skAim));
+    if (off && !plan.dive && !plan.def) v = Math.min(v, sideLimit(i, RL[i] + offL, skNow), sideLimit(i, RL[i] + c.dev, skAim));
     if (off && lanes && !plan.dive && !plan.def) v = Math.min(v, laneLimit(i, latNow, skNow), laneLimit(i, latAim, skAim));
     vt = Math.min(vt, v);
   }
