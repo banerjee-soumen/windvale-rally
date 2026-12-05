@@ -1,3 +1,7 @@
 .claude/
 .wrangler/
 node_modules/
+# saved race traces and their reports
+windvale-trace-*.json
+windvale-trace-*.report.html
+traces/

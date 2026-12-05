@@ -146,6 +146,8 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
 .cta[disabled]{opacity:.6;cursor:progress}
 .ghost{all:unset;cursor:pointer;padding:11px 20px;border-radius:999px;border:1px solid var(--gold-soft);font-weight:800;color:var(--parch)}
 .best{margin:14px 0 0;font-size:13px;color:var(--muted)}
+.linkbtn{all:unset;cursor:pointer;color:var(--parch);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.linkbtn:focus-visible{outline:2px solid var(--parch);outline-offset:2px}
 #resTable{width:100%;border-collapse:collapse;margin:16px 0 20px;font-variant-numeric:tabular-nums}
 #resTable th{text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:800;padding:6px 8px;border-bottom:1px solid rgba(247,240,220,.18)}
 #resTable td{padding:9px 8px;border-bottom:1px solid rgba(247,240,220,.08);font-weight:700}
@@ -481,6 +483,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <table id="resTable"><thead><tr><th>Place</th><th>Driver</th><th>Race time</th><th>Best lap</th></tr></thead><tbody id="resBody"></tbody></table>
     <div id="resVoteSlot"></div>
     <div class="actions"><button type="button" id="againBtn" class="cta">Race again</button><button type="button" id="menuBtn" class="ghost">Back to menu</button></div>
+    <p class="best" id="traceRowRes" hidden><button type="button" class="linkbtn" id="traceRes">Save a trace of this race</button>: a file of your driving and the rivals', for comparing laps.</p>
   </div>
 </div>
 
@@ -522,6 +525,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
     <h2 id="pauseTitle">Take a breath</h2>
     <p class="lede" id="pauseLede">The race clock is stopped.</p>
     <div class="actions"><button type="button" id="resumeBtn" class="cta">Resume</button><button type="button" id="restartBtn" class="ghost">Restart race</button><button type="button" id="quitBtn" class="ghost">Back to menu</button></div>
+    <p class="best" id="traceRowPause" hidden><button type="button" class="linkbtn" id="tracePause">Save a trace of the race so far</button>: a file of your driving and the rivals', for comparing laps.</p>
   </div>
 </div>
 
@@ -3632,7 +3636,7 @@ function checkGates(c) {
   c.gpx = c.x; c.gpz = c.z;
   const past = (c.idx - G.i + N) % N;
   if (past > 12 && past < N / 2) {
-    STATS.cuts++;
+    STATS.cuts++; traceEvent(c, 'cut');
     respawnCar(c, GATES[(c.gate - 1 + GATES.length) % GATES.length].i - 4);
     if (c.isPlayer) showMsg('Track cut: back to the last checkpoint', 1.8, 'warn');
   }
@@ -3664,11 +3668,11 @@ function resetRace() {
     c.net.has = false;
   });
   endPitView();
-  raceT = 0; finishOrder = []; resultsT = 0; skCount = 0; skGeo.setDrawRange(0, 0);
+  raceT = 0; finishOrder = []; resultsT = 0; skCount = 0; skGeo.setDrawRange(0, 0); traceReset();
   camState.dirX = Math.sin(player.yaw); camState.dirZ = Math.cos(player.yaw); camState.y = player.y + 2.2;
 }
 function completeLap(c) {
-  const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0; c.lastLap = t;
+  const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0; c.lastLap = t; traceEvent(c, 'lap', t);
   if (t < c.bestLap) c.bestLap = t;
   c.lap++;
   if (c.isPlayer && !c.auto && t > 20 && (bestEver == null || t < bestEver)) { bestEver = t; store.set(BEST_KEY, t); }
@@ -3953,7 +3957,7 @@ function hurt(c, dv) {
 const STATS = { car: 0, solid: 0, cuts: 0 }; // a tally of hard knocks between cars, and against walls and other solid things (for testing)
 function onImpact(dv, x, y, z, A, B) {
   if (!Number.isFinite(dv)) return;
-  if (dv > 2.5) STATS[B ? 'car' : 'solid']++;
+  if (dv > 2.5) { STATS[B ? 'car' : 'solid']++; traceEvent(A, B ? 'car' : 'wall', dv); traceEvent(B, 'car', dv); }
   hurt(A, dv); hurt(B, dv);
   if (dv < 0.6) return;
   const involvesPlayer = A === player || B === player;
@@ -4401,6 +4405,7 @@ function toMenu() {
 }
 let pausedFrom = null;
 function setPauseText(multi) {
+  traceUI();
   $('pauseEyebrow').textContent = multi ? 'Race menu' : 'Paused';
   $('pauseTitle').textContent = multi ? 'The race keeps going' : 'Take a breath';
   $('pauseLede').textContent = multi ? "You're racing friends, so the clock can't stop." : 'The race clock is stopped.';
@@ -4419,7 +4424,7 @@ function togglePause(forceOn) {
 // each track card shows your best lap there in the weather picked
 function updateMenuBest() { cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather), null); e.querySelector('.tbest').textContent = t != null ? `Your best lap: ${fmt(t)}` : 'No best lap yet'; }); }
 function showResults() {
-  const order = ranked(), place = order.indexOf(player) + 1;
+  const order = ranked(), place = order.indexOf(player) + 1; traceUI();
   setText('resTitle', place === 1 ? 'You won the rally' : `You finished ${place}${suffix(place)}`);
   const tb = $('resBody'); tb.textContent = '';
   order.forEach((c, k) => {
@@ -5452,6 +5457,67 @@ function carEffects(c, dt, sy, cy, vf, speed) {
   if (c.inWater && speed > 2 && Math.random() < dt * 40) spawn('splash', c.x + rr(-1, 1), waterY(c.x, c.z) + 0.1, c.z + rr(-1, 1), c.vx * 0.3, 3, c.vz * 0.3);
 }
 
+/* ============================== traces: a record of the race, to save and study ==============================
+   While racing, every car this computer drives is sampled 20 times a second: where it is on the track, its speed, pedals,
+   steering, gear and grip. "Save a trace" (after the race, or in the pause menu) downloads it all as a file, with the
+   track's shape, racing line and corners, so a lap can be compared with the rivals' laps afterwards.
+   It is for tuning the rivals, not for players: it runs only on a page opened with ?trace=on (or straight from a file) */
+const TRACE_ON = location.protocol === 'file:' || (QS.has('trace') && !/^(off|0|no)$/i.test(QS.get('trace')));
+const TRACE_EVERY = 9; // physics steps between samples: 180 / 9 = 20 a second
+const TRACE_COLS = ['t', 's', 'lat', 'x', 'z', 'speed', 'thr', 'brk', 'hb', 'steer', 'steerIn', 'gear', 'rpm', 'slipF', 'slipR', 'alat', 'ax', 'flags', 'dmg', 'lap'];
+const trace = { at: '', t: 0, step: 0, rows: new Map(), events: [] };
+const rk = (v, k) => Math.round(v * k) / k;
+function traceReset() { trace.at = new Date().toISOString(); trace.t = 0; trace.step = 0; trace.rows = new Map(); trace.events = []; traceUI(); }
+function traceUI() { const has = TRACE_ON && trace.rows.size > 0; $('traceRowRes').hidden = !has; $('traceRowPause').hidden = !has; }
+// called once per physics step; t is the time the cars have driven since the start
+function traceSample(dt) {
+  if (!TRACE_ON || (state !== 'race' && state !== 'finished')) return;
+  trace.t += dt;
+  if (++trace.step % TRACE_EVERY) return;
+  for (const c of cars) {
+    if (c.remote || (c.finished && raceT - c.finishTime > 3)) continue; // a car is followed for 3 s past the finish line
+    let rows = trace.rows.get(c.id); if (!rows) trace.rows.set(c.id, (rows = []));
+    const i = c.idx, j = W(i + 1), ex = TX[j] - TX[i], ez = TZ[j] - TZ[i];
+    const s = (i + clamp(((c.x - TX[i]) * ex + (c.z - TZ[i]) * ez) / (ex * ex + ez * ez), -1, 2)) * DS; // metres from the start line
+    const vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
+    rows.push(rk(trace.t, 1000), rk(s, 100), rk(c.lat, 100), rk(c.x, 10), rk(c.z, 10), rk(vf, 100), rk(c.in.thr, 100), rk(c.in.brk, 100), c.in.hb ? 1 : 0,
+      rk(c.steer, 1000), rk(c.steerIn, 100), c.reverse ? -1 : c.gear, Math.round(c.rpm), rk(c.slipF, 1000), rk(c.slipR, 1000), rk(c.alat, 100), rk(c.ax, 100),
+      (c.onRoad ? 1 : 0) | (c.kerb ? 2 : 0) | (c.grounded ? 4 : 0) | (c.auto ? 8 : 0) | (c.cob ? 16 : 0), rk(c.dmg, 100), c.lap);
+  }
+}
+// laps, track cuts and knocks, with the time they happened
+function traceEvent(c, kind, v) {
+  if (!TRACE_ON || !c || c.remote || (state !== 'race' && state !== 'finished') || trace.events.length > 5000) return;
+  trace.events.push([c.id, kind, rk(trace.t, 1000), v == null ? null : rk(v, 1000)]);
+}
+function saveTrace() {
+  if (!trace.rows.size) return;
+  const order = ranked(), D = (i) => rk(i * DS, 10);
+  const data = {
+    file: 'Windvale Rally trace', format: 1, saved: new Date().toISOString(), raceStarted: trace.at,
+    track: TRACK.name, trackId: TRACK.id, lengthM: rk(TRACK_LEN, 10), points: N, pointSpacingM: rk(DS, 10000), halfWidthM: HW, laps: LAPS,
+    rivals: ['Easy', 'Normal', 'Hard', 'Elite'][difficulty], drivingHelp: player.assist, damage: raceDamage, samplesPerSecond: 180 / TRACE_EVERY,
+    guide: 't: seconds driven since the start; s: metres from the start line along the track centre; lat: metres left (+) or right (-) of the centre; ' +
+      'x, z: position in metres; speed: forward speed in m/s; thr, brk: pedals 0-1; hb: handbrake; steer: front wheel angle in radians (+ left); ' +
+      'steerIn: your steering input -1..1; gear: -1 is reverse; slipF, slipR: tyre slip angles in radians; alat, ax: sideways and forward acceleration in m/s2; ' +
+      'flags: 1 on the road, 2 on a kerb, 4 wheels on the ground, 8 driven by the computer, 16 on cobbles; dmg: damage 0-1; lap: laps completed. ' +
+      'events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s).',
+    cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
+      place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
+    columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
+    centre: { x: Array.from(TX, (v) => rk(v, 100)), z: Array.from(TZ, (v) => rk(v, 100)) }, racingLine: Array.from(RL, (v) => rk(v, 100)),
+    corners: CORNERS.map((C) => ({ startM: D(C.a), apexM: D(C.apex), endM: D(C.b), inside: C.ins > 0 ? 'left' : 'right' })),
+  };
+  const a = document.createElement('a'), d = new Date(), p = (n) => String(n).padStart(2, '0');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  a.download = `windvale-trace-${TRACK.url}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return data;
+}
+$('traceRes').addEventListener('click', saveTrace);
+$('tracePause').addEventListener('click', saveTrace);
+
 /* ============================== main loop ============================== */
 function physicsStep(dt) {
   simT += dt;
@@ -5471,6 +5537,7 @@ function physicsStep(dt) {
   const solid = (c) => !c.inPit && !(c.ghostT > 0); // (a car just out of the pits passes through others for 3 s)
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) if (!(cars[i].remote && cars[j].remote) && solid(cars[i]) && solid(cars[j])) collideCars(cars[i], cars[j]);
   for (const c of cars) if (!c.remote && !c.inPit && !c.script) { collideStatic(c); collideWalls(c); }
+  traceSample(dt);
 }
 // the player feels a kerb (or cobbles, more gently): a light camera shake (the controller's buzz is in padFeel)
 function kerbFeel(dt) {
@@ -5525,7 +5592,7 @@ addEventListener('resize', onResize); onResize();
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
   keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
-  hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace,
+  hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
