@@ -3978,9 +3978,12 @@ if (!(bestEver > 20)) bestEver = null;
 // braking. 0.97: 3% under the limit; over 1 the car slides wide. Easy, Normal and Hard about as quick as before the rivals
 // drove this way (Spa, December 2026); Elite set against the player's own laps
 const DIFF = [0.665, 0.745, 0.87, 0.97];
-// and each track's own trim on that, so the rivals, cruising on their own, lap about 1.5% slower than the player's best
-// there (the quickest, Mira, 0.5%; Elite, measured December 2026); pushing makes up the rest (see PUSH_MAX)
-const TRACK_PACE = { windvale: 0.995, ardenwood: 0.978, kaiserstadt: 0.998, alpine: 0.964, wigeno: 0.998, suzuka: 0.981 }[TRACK.id] ?? 1;
+// and each track's own trim on that, so the middle of the field, cruising on its own, laps as fast as the player's best
+// there (Elite, measured December 2026; the player asked for rivals as fast as them, not slower); pushing takes them past it
+// (see PUSH_MAX). SKILL_SPREAD: how far apart the rivals' own paces are, a tenth of the gaps in their specs (Mira to Juno
+// under 1%, about 0.3 s a lap at Wigeno; it was 3%, and the slower ones never raced anyone)
+const SKILL_SPREAD = 0.1;
+const TRACK_PACE = { windvale: 1.008, ardenwood: 0.993, kaiserstadt: 1.026, alpine: 0.977, wigeno: 1.011, suzuka: 0.995 }[TRACK.id] ?? 1;
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
@@ -4013,7 +4016,7 @@ function resetRace() {
     Object.assign(c, { script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pits: 0, ghostT: 0 });
     c.dev = c.slot.lane - RL[W(-c.slot.back)]; c.hold = c.slot.lane; c.gridHold = !c.human; // rivals start by holding their grid lane
     c.marks.fill(0); c.markK = -1; c.prog = 0;
-    c.skill = c.human ? 0.93 : (1 - (1 - c.spec.skill) * 0.4) * DIFF[difficulty] * TRACK_PACE; // (each rival's own pace, kept within 3% of the best)
+    c.skill = c.human ? 0.93 : (1 - (1 - c.spec.skill) * SKILL_SPREAD) * DIFF[difficulty] * TRACK_PACE; // (each rival's own pace, within 1% of the best)
     // past the grip limit, rivals push less hard in rain and snow, and on Wigeno's and Suzuka's tight corners (there it costs more than it gains)
     if (c.skill > 1) c.skill = 1 + (c.skill - 1) * (WET ? 0.5 : SNOWING ? 0.4 : 1) * (TRACK.garden || TRACK.eight ? GARDEN_PUSH : 1);
     c.skillNow = c.skill;
@@ -5444,7 +5447,7 @@ function hostLost() {
     for (const c of cars.slice()) {
       if (!c.remote) continue;
       if (c.human) { dropCar(c); continue; }
-      c.remote = false; c.prevIdx = c.idx; c.startDelay = 0; c.stuckT = c.offT = 0; c.skill = c.skillNow = (1 - (1 - c.spec.skill) * 0.4) * DIFF[difficulty] * TRACK_PACE; c.dev = c.lat - RL[c.idx];
+      c.remote = false; c.prevIdx = c.idx; c.startDelay = 0; c.stuckT = c.offT = 0; c.skill = c.skillNow = (1 - (1 - c.spec.skill) * SKILL_SPREAD) * DIFF[difficulty] * TRACK_PACE; c.dev = c.lat - RL[c.idx];
     }
     showMsg(`${who} left the race`, 2.5, 'warn');
     if (!$('results').hidden) resultsButtons();
