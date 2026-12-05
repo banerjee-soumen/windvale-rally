@@ -932,10 +932,14 @@ function laneLimit(i, lat, skill) {
   const f = clamp((lat + RL_LIM) / (RL_LIM / 2), 0, 3.999), k = f | 0;
   return lerp(limits(k, skill)[i], limits(k + 1, skill)[i], f - k);
 }
-// and for a car at lat that is following the racing line, off it a little: between the paths beside the line either side of it
+// and for a car at lat that is following the racing line, off it a little: between the paths beside the line either side of it.
+// Within 4 m of the line, by the square of how far off it is: a car half a metre off loses next to nothing (its path is the
+// line's, moved over a little; the path 4 m off is a different one, along the road's edge where the line is at it: through
+// Spa's Eau Rouge about 98 km/h, and a rival 0.7 m off the line braked for it where it could stay flat)
 function sideLimit(i, lat, skill) {
-  const f = clamp((lat - RL[i] + 8) / 4, 0, 3.999), k = f | 0;
-  return lerp(limits(5 + k, skill)[i], limits(6 + k, skill)[i], f - k);
+  const f = clamp((lat - RL[i] + 8) / 4, 0, 3.999), k = f | 0, w = f - k, near = k === 1 ? 1 - w : k === 2 ? w : -1;
+  if (near >= 0) { const line = limits(7, skill)[i], side = limits(k === 1 ? 6 : 8, skill)[i]; return lerp(line, side, near * near); }
+  return lerp(limits(5 + k, skill)[i], limits(6 + k, skill)[i], w);
 }
 const GRADE = new Float32Array(N); // the road's slope at each point, uphill +, known once the ground is built (below)
 let PROFILE = null; // the full grip limit along the racing line (for testing)
@@ -3388,7 +3392,7 @@ function stepCar(c, dt) {
   for (const k of ['x', 'z']) if (Math.abs(c[k]) > HALF - 25) { c[k] = Math.sign(c[k]) * (HALF - 25); const vk = k === 'x' ? 'vx' : 'vz'; c[vk] *= -0.3; }
 }
 // the slipstream: close behind another car and in line with it, at speed, the air drags less: 60% less right behind it,
-// fading to nothing 60 m back, and weaker off to one side (out to 3 m). (It was 40% and 30 m: too weak to matter; the player
+// fading slowly at first (52% 25 m back) and to nothing 60 m back, and weaker off to one side (out to 3 m). (It was 40% and 30 m: too weak to matter; the player
 // asked for a much stronger one. Cars top out at about 160 km/h held back by the air, well short of the rev limit, so less
 // drag means a real gain down a straight)
 const DRAFT = { max: 0.6, reach: 60, side: 3 };
@@ -3400,7 +3404,8 @@ function slipstream(c) {
     if (o === c || o.inPit || Math.abs(o.y - c.y) > 3) continue; // (not a car on the other road, at a bridge)
     const dx = o.x - c.x, dz = o.z - c.z, ahead = dx * sy + dz * cy, side = Math.abs(dx * cy - dz * sy);
     if (ahead < 3 || ahead > DRAFT.reach || side > DRAFT.side) continue;
-    c.draft = Math.max(c.draft, DRAFT.max * clamp(1 - (ahead - 4) / (DRAFT.reach - 4), 0, 1) * (1 - (side / DRAFT.side) * 0.6));
+    const far = clamp((ahead - 4) / (DRAFT.reach - 4), 0, 1);
+    c.draft = Math.max(c.draft, DRAFT.max * (1 - far * far) * (1 - (side / DRAFT.side) * 0.6)); // (fading slowly at first: 52% less drag 25 m back)
   }
 }
 function holdCar(c, dt) {
@@ -3843,9 +3848,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   if (c.tac && c.tac !== 2 && !T) endPlan(c);
   if ((c.tac === 1 || c.tac === 4) && c.tacC !== cid) endPlan(c, c.tac === 1 && T && gT < 0 ? 'done' : null); // the corner's middle is behind (a dive that got ahead: done)
   if (c.tac === 2 && c.tacC !== cid && (IN_CORNER[c.idx] - 1 !== c.tacC || Math.abs(DRL[c.idx] - RL[c.idx]) < 0.5)) endPlan(c); // a defence: on the way out, once back on the racing line
-  const lineAtEdge = (i) => EDGE_L[i] - RL[i] < 1 || EDGE_R[i] + RL[i] < 1; // the racing line within 1 m of the edge of the road here
-  const atEdge = lineAtEdge(c.idx) || lineAtEdge(W(c.idx + Math.round((5 + speed * 0.4) / DS)));
-  if (c.tac === 5 && (!straight || toBrake < 25 || gT > 45 || gT < 2 * CAR_HL || atEdge)) endPlan(c); // (where the line runs along the edge, it keeps to the line)
+  if (c.tac === 5 && (!straight || toBrake < 25 || gT > 45 || gT < 2 * CAR_HL)) endPlan(c); // (and where the line runs along the edge, it stays in the other car's wake, on the road: keeping to the line there, it dropped out of the player's slipstream for 100 m of the Kemmel straight)
   if (c.tac === 3) {
     const s = c.tacSide, ins = C && s === C.ins;
     c.tacT += dt;
@@ -3914,7 +3917,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       if ((BOLD || rng() < ATTACK_CHANCE[difficulty])) { c.tac = 4; c.tacC = cid; c.tacTgt = o; traceEvent(c, 'swb', o.id); }
     }
     // close behind on a straight with room to spare: tuck into its slipstream
-    if (c.tac === 0 && TOW[difficulty] && o && straight && !atEdge && g < 40 && g > 2 * CAR_HL + 1 && toBrake > 40 && vf - closing(o) < 4) { c.tac = 5; c.tacTgt = o; }
+    if (c.tac === 0 && TOW[difficulty] && o && straight && g < 55 && g > 2 * CAR_HL + 1 && toBrake > 40 && vf - closing(o) < 4) { c.tac = 5; c.tacTgt = o; }
   }
   if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 5) && C && behind && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
     // someone close behind (near enough to dive) and as quick or quicker, into a corner it must brake hard for: one move to cover
@@ -3979,7 +3982,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
-const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -4143,7 +4146,7 @@ function resetRace() {
     // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full). On a controller or keyboard,
     // Driving help brings the gentler lift-off and the anti-spin helper too, at half strength
     const phone = c.isPlayer && coarse;
-    c.steerAssist = phone ? assistSteer : 0; c.steady = phone ? STEER_LV[c.steerAssist] : c.isPlayer && assistOn ? 0.5 : 0; c.brakeAssist = phone ? assistPedal : 0;
+    c.steerAssist = phone ? assistSteer : 0; c.steady = phone ? STEER_LV[c.steerAssist] : (c.isPlayer && assistOn) || !c.human ? 0.5 : 0; // (the rivals have the anti-spin helper too, as the player's car has with Driving help: without it, a slide over Raidillon's crest made them lift) c.brakeAssist = phone ? assistPedal : 0;
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
