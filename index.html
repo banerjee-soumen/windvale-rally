@@ -3857,16 +3857,20 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   }
   const squeezed = latMin > latMax, before = wantLat;
   wantLat = squeezed ? (latMin + latMax) / 2 : clamp(wantLat, latMin, latMax);
-  if (squeezed) why = 'squeezed'; else if (wantLat !== before) why = 'manners';
+  // held off where it wants to be (by another car, or the road's edge)? Not by a hair's breadth: where the racing line runs
+  // along the road's edge it is stored a millionth of a metre past it, and counting that dropped the car off its line for
+  // a few metres, driving straight on just where it should turn in (it then missed the apex by 2-3 m)
+  const held = squeezed || Math.abs(wantLat - before) > 0.02;
+  if (squeezed) why = 'squeezed'; else if (held) why = 'manners';
   c.wantLat = wantLat; c.wantWhy = why; // (kept for testing)
   // following the racing line (in a slipstream, a little off it, by dev): its shape is followed further ahead, where the car aims
   const free = !c.tac || c.tac === 4 || c.tac === 5 || c.isPlayer, dev = c.tac === 5 || c.isPlayer ? wantLat - RL[c.idx] : 0;
   const defOnLine = c.tac === 2 && c.tacSide * DRL[c.idx] >= c.tacSide * c.defLat; // (defending, where the defensive line has come in past its spot: it follows that line's shape)
-  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !squeezed && wantLat === before && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
+  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !held && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
-const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105 };
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105, yawK: 0.12, shortBrk: 0.3 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -3899,15 +3903,26 @@ function aiTarget(c, dt) {
   const ax3 = px(iL) - px(a3), az3 = pz(iL) - pz(a3), bx3 = px(b3) - px(iL), bz3 = pz(b3) - pz(iL);
   const bend = -Math.atan2(ax3 * bz3 - az3 * bx3, ax3 * bx3 + az3 * bz3) / Math.max((Math.hypot(ax3, az3) + Math.hypot(bx3, bz3)) / 2, 0.5); // (+ to the left)
   const vv = Math.max(Math.abs(vf), 8), STW = 2.6, kCmd = bend + ((STW * STW) / (vv * vv)) * offP + ((2 * 0.85 * STW) / vv) * headErr;
-  let d = Math.atan(L * kCmd);
-  const dmax = 0.62 / (1 + Math.abs(vf) / 22); d = clamp(d, -dmax, dmax);
-  // like a real driver, steer into a slide: point the front wheels where the car is really going
+  let d = Math.atan(L * kCmd), short = 0; // (short: how much more lock it wanted than the tyres can use)
   const vl = c.vx * cy - c.vz * sy;
-  if (vf > 3) d = clamp(d + clamp(Math.atan2(vl + c.w * P.a, vf), -0.5, 0.5) * 0.9 - (c.w - vf * kCmd) * 0.03, -0.6, 0.6);
-  // and steer to the tyres' limit, not past it: the front tyres grip best when they point about 7° off the way they are
-  // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed)
-  let short = 0; // how much more lock it wanted than the tyres can use
-  if (vf > 3) { const dirF = Math.atan2(vl + c.w * P.a, vf), dc = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); short = Math.abs(d - dc); d = dc; }
+  if (vf > 3) {
+    // that turn needs the front tyres to pull sideways with their share of the car's cornering force; with the grip they have
+    // (the weight on them, less what the brakes take), that sets how far they must point off the way they are travelling
+    // (from the tyres' own grip curve). So the wheels point where the front of the car is really going, plus that: like a
+    // real driver, steering into a slide, and at speed holding the lock a fast bend needs (pointing the wheels by the bend
+    // alone, as before, left a rival 1.5-3 m wide of the apex of every fast corner). Plus a correction if the car is turning
+    // more slowly than the turn needs (turning in) or faster (the back stepping out)
+    const muF = tyreGrip(c) * (c.kerb ? SURF.muKerb : c.cob ? SURF.muCob : c.onRoad ? SURF.mu : SNOWY[c.idx] ? SURF.muSnow : SURF.muOff) * (1 - 0.22 * c.dmg);
+    const Nf = Math.max(0.15 * P.m * G, (P.m * G * P.b - P.m * c.ax * P.h) / L) + SURF.down * speed * speed * 0.45;
+    const bF = Math.min(c.in.brk * SURF.brake * P.m * G * 0.75, 0.85 * muF * Nf), Df = Math.sqrt(Math.max(1, (muF * Nf) ** 2 - bF * bF));
+    const f = (P.m * vf * vf * kCmd * P.b) / L / Df, fa = Math.min(Math.abs(f), 0.97); // (f: the share of their grip it needs)
+    const slipNeed = Math.sign(f) * (Math.tan(Math.asin(fa) / P.CtF) / P.Bf + Math.max(0, Math.abs(f) - 0.97) * 0.2);
+    const dirF = Math.atan2(vl + c.w * P.a, vf);
+    d = clamp(dirF + slipNeed + AIT.yawK * (vf * kCmd - c.w), -0.6, 0.6);
+    // and steer to the tyres' limit, not past it: the front tyres grip best when they point about 7° off the way they are
+    // travelling, so a good driver keeps them within about 6° of it (more lock only scrubs speed)
+    const dc = clamp(d, dirF - AIT.slipF, dirF + AIT.slipF); short = Math.abs(d - dc); d = dc;
+  } else { const dmax = 0.62 / (1 + Math.abs(vf) / 22); d = clamp(d, -dmax, dmax); }
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
   // A little off the line while following it, or beside or behind another car on a straight, no faster than the paths beside
@@ -3943,7 +3958,7 @@ function aiTarget(c, dt) {
   if (Math.abs(c.slipR) > 0.18) { c.in.thr *= 0.5; c.in.brk *= 0.5; } // the rear is sliding: ease off both pedals
   // the front tyres are at their limit and the car still isn't turning enough (running wide): lift, and if it is well
   // short of the turn it wants, brake gently, so it slows to a speed it can turn at
-  else if (short > 0.03 && vf > 8) { const k = clamp((short - 0.03) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, 0.3 * k); }
+  else if (short > 0.03 && vf > 8) { const k = clamp((short - 0.03) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, AIT.shortBrk * k); }
   if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * edgeRisk); } // running out of road
   if (c.errT > 0) { c.errT -= dt; c.in.thr = 0; } // a fluffed exit
   if (c.errW > 0) c.in.thr *= 0.5; // (running wide, it eases off)
@@ -3965,7 +3980,7 @@ if (!(bestEver > 20)) bestEver = null;
 const DIFF = [0.665, 0.745, 0.87, 0.97];
 // and each track's own trim on that, so the rivals, cruising on their own, lap about 1.5% slower than the player's best
 // there (the quickest, Mira, 0.5%; Elite, measured December 2026); pushing makes up the rest (see PUSH_MAX)
-const TRACK_PACE = { windvale: 1.006, ardenwood: 0.987, kaiserstadt: 1, alpine: 0.96, wigeno: 1.022, suzuka: 0.986 }[TRACK.id] ?? 1; // (Vienna: no faster, past 0.97 they lose time)
+const TRACK_PACE = { windvale: 0.995, ardenwood: 0.978, kaiserstadt: 0.998, alpine: 0.964, wigeno: 0.998, suzuka: 0.981 }[TRACK.id] ?? 1;
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
