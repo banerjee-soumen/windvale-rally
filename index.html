@@ -838,12 +838,14 @@ const limCache = new Map();
 // and its driver brakes later and harder: 15% over the usual full braking rate on dry tarmac (the tyres can give about 40% more),
 // just the usual full rate on loose gravel or in rain (where a car swinging across the road slides wide easily), less in snow
 const DIVE_LINE = 0.95, DIVE_BRAKE = SNOWING ? 0.92 : WET || !TRACK.tarmac ? 1 : 1.15;
-function limits(path, skill) { // path: -1 the racing line, 0 to 4 a lane, 5 to 9 a path beside the racing line, 10 a dive
+// and the defensive line (DRL, below): its own corner speeds, worked out the first time they are needed
+let DEF_C = null;
+function limits(path, skill) { // path: -1 the racing line, 0 to 4 a lane, 5 to 9 a path beside the racing line, 10 a dive, 11 a defensive line
   const q = Math.round(clamp(skill, 0.3, 1.5) * 100), key = path * 1000 + q;
   let v = limCache.get(key); if (v) return v;
   // braking short of the car's best (turning in while braking needs grip too): the better the driver, the harder it brakes
   // (downhill a car stops less quickly, so it must brake earlier; uphill it can brake a little later)
-  const { v: vc, seg } = path < 0 || path === 10 ? LINE_C : path < 5 ? LANE_C[path] : SIDE_C[path - 5], s = q / 100, dec = SURF.decel * (path === 10 ? DIVE_BRAKE : clamp(0.62 + 0.28 * s, 0.8, 0.92));
+  const { v: vc, seg } = path < 0 || path === 10 ? LINE_C : path === 11 ? (DEF_C ||= cornerSpeeds((i) => DRL[i])) : path < 5 ? LANE_C[path] : SIDE_C[path - 5], s = q / 100, dec = SURF.decel * (path === 10 ? DIVE_BRAKE : clamp(0.62 + 0.28 * s, 0.8, 0.92));
   v = new Float32Array(N);
   for (let i = 0; i < N; i++) v[i] = Math.min(SURF.vmax, vc[i] * s * (path === 10 ? DIVE_LINE : 1));
   for (let pass = 0; pass < 3; pass++) for (let i = N - 1; i >= 0; i--) { const nx = v[W(i + 1)], d = Math.max(dec * 0.4, dec + G * GRADE[i]); v[i] = Math.min(v[i], Math.sqrt(nx * nx + 2 * d * seg[i])); }
@@ -3112,7 +3114,7 @@ const ALL = SPECS.map((s, id) => {
     grounded: true, gPrev: 0, airT: 0, ax: 0, alat: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0, bounce: 0, bounceV: 0,
     up: new THREE.Vector3(0, 1, 0), idx: 0, prevIdx: 0, lat: 0, tdist: 0, onRoad: true, kerb: false, inWater: false, slipF: 0, slipR: 0,
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
-    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
+    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
     skid: [null, null, null, null], hitCool: 0, draft: 0, gate: 0, gpx: 0, gpz: 0,
     dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
     script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pitDur: 0, pitPlan: null, pits: 0, ghostT: 0, // tyre wear (0 new), fuel (1 full) and pit stops
@@ -3479,7 +3481,7 @@ function brakeHelp(c, v, h = BRAKE_HELP) {
 // racecraft, by difficulty (Easy, Normal, Hard, Elite): how keen a rival is to go for a pass and to defend, how much later it
 // brakes when diving down the inside, how soon it reacts when the car ahead moves across to cover the side it picked (s),
 // how often it may then switch to the other side, and whether it tucks into the slipstream of the car ahead on purpose
-const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.35, 0.6, 0.8, 0.9], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
+const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.4, 0.5, 0.6], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
 const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true, true, true];
 // how far back (m, from its nose to the other car's tail) a rival will pull out to have a look down the inside, and how near it
 // must be by the braking point to go on with the dive (it brakes later, and gains under braking; from further back the other
@@ -3491,6 +3493,60 @@ const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.ta
 // start on the straights; in a corner only one: up the inside of a car that has run wide (plan 6)
 const IN_CORNER = new Int16Array(N);
 CORNERS.forEach((C, id) => { for (let k = 0, n = (C.b + 6 - C.a + N) % N; k <= n; k++) IN_CORNER[W(C.a + k)] = id + 1; });
+// the defensive line (DRL): the racing line, but in on the inside over the 60 m before a corner, far enough in to shut the door
+// (DEF_LAT: less than a car's width of road left on the inside, wherever there is most room on the way in, up to 150 m before
+// it; not right to the edge), and smoothed the same way as the racing line. So it moves across before the braking, turns in
+// tighter and later, and comes out wider, rejoining the racing line on the way out. A defender follows it at its own speeds
+// (path 11 of limits). Only for corners it is worth defending (DEF_OK): ones taken with hard braking, where a dive down the
+// inside is possible, and where the defensive line costs about a third of a second at most (DEF_COST, worked out roughly here). In
+// a fast corner, whose racing line uses the whole road, covering the inside costs far more, and nobody defends it
+const DEF_LAT = new Float32Array(CORNERS.length), DEF_COST = new Float32Array(CORNERS.length), DEF_OK = new Uint8Array(CORNERS.length);
+let DRL = RL;
+{
+  const sk = 1.1, lim1 = limits(-1, sk), need = 2 * CAR_HW + 0.6, dec = SURF.decel * clamp(0.62 + 0.28 * sk, 0.8, 0.92);
+  const brakes = CORNERS.map((C, id) => {
+    let e = 0, vApp = 0;
+    for (let k = 0; k <= 75; k++) { const i = W(C.a - k); if (k && IN_CORNER[i] && IN_CORNER[i] !== id + 1) break; e = Math.max(e, C.ins > 0 ? EDGE_L[i] : EDGE_R[i]); vApp = Math.max(vApp, lim1[i]); }
+    DEF_LAT[id] = clamp(e - need + 0.3, 0, RL_LIM);
+    return lim1[C.apex] < vApp * 0.85;
+  });
+  // smooth: the line with the inside held over the 60 m before each corner in ok; around: only within 250 points of that corner
+  // (the racing line is already settled elsewhere: worked out for one corner at a time, to price each defence on its own)
+  const smooth = (ok, around = -1) => {
+    const D = Float32Array.from(RL), mask = new Float32Array(N), px = new Float32Array(N), pz = new Float32Array(N); // mask: the least distance in from the middle, + left, - right
+    CORNERS.forEach((C, id) => { if (ok[id]) for (let k = 0; k <= 30; k++) { const i = W(C.a - k); if (k && IN_CORNER[i] && IN_CORNER[i] !== id + 1) break; mask[i] = C.ins * DEF_LAT[id]; } });
+    const span = around >= 0 && N > 480 ? 200 : -1, i0 = span > 0 ? CORNERS[around].a - span : 0, n = span > 0 ? 2 * span : N;
+    for (const [s, iters] of span > 0 ? [[8, 120], [4, 120], [2, 120], [1, 100]] : [[16, 160], [8, 160], [4, 160], [2, 160], [1, 120]]) for (let it = 0; it < iters; it++) {
+      for (let q = -40; q < n + 40; q++) { const i = W(i0 + q); px[i] = TX[i] + NX[i] * D[i]; pz[i] = TZ[i] + NZ[i] * D[i]; }
+      for (let q = 0; q < n; q++) {
+        const i = W(i0 + q), a2 = W(i - 2 * s), a1 = W(i - s), b1 = W(i + s), b2 = W(i + 2 * s);
+        const dx = px[a2] - 4 * px[a1] + 6 * px[i] - 4 * px[b1] + px[b2], dz = pz[a2] - 4 * pz[a1] + 6 * pz[i] - 4 * pz[b1] + pz[b2];
+        let v = onRoadLat(i, D[i] - (dx * NX[i] + dz * NZ[i]) * 0.1);
+        if (mask[i] > 0) v = Math.max(v, mask[i]); else if (mask[i] < 0) v = Math.min(v, mask[i]);
+        D[i] = v;
+      }
+    }
+    return D;
+  };
+  // the cost of each defence: a car driven along the defensive line through the corner (from where that line leaves the racing
+  // line to where it rejoins it), at its speed limits and gaining speed as a car does (less at speed), against the racing line,
+  // as far as the next corner
+  const segR = LINE_C.seg, gain = (v, seg) => Math.sqrt(v * v + 2 * clamp(8 - 0.12 * v, 1.5, 6) * seg), vR = new Float32Array(N);
+  for (let pass = 0, v = 0; pass < 2; pass++) for (let i = 0; i < N; i++) { v = Math.min(lim1[i], gain(v, segR[W(i - 1)])); vR[i] = v; }
+  CORNERS.forEach((C, id) => {
+    if (!brakes[id]) return;
+    const D = smooth(CORNERS.map((_, k) => k === id), id), { v: vc, seg: segD } = cornerSpeeds((i) => D[i]), limD = new Float32Array(N);
+    for (let i = 0; i < N; i++) limD[i] = Math.min(SURF.vmax, vc[i] * sk);
+    for (let pass = 0; pass < 3; pass++) for (let i = N - 1; i >= 0; i--) { const nx = limD[W(i + 1)], d = Math.max(dec * 0.4, dec + G * GRADE[i]); limD[i] = Math.min(limD[i], Math.sqrt(nx * nx + 2 * d * segD[i])); }
+    let k0 = 0; while (k0 < 150 && (k0 < 30 || Math.abs(D[W(C.a - k0)] - RL[W(C.a - k0)]) > 0.05)) k0++;
+    let k1 = (C.apex - C.a + N) % N; while (k1 < 200 && Math.abs(D[W(C.a + k1)] - RL[W(C.a + k1)]) > 0.3) k1++;
+    const nextC = CORNERS[(id + 1) % CORNERS.length], kEnd = Math.max(k1 + 10, Math.min(k1 + 150, (nextC.a - C.a + N) % N || k1 + 150));
+    let v = vR[W(C.a - k0)], tD = 0, tR = 0;
+    for (let k = -k0; k < kEnd; k++) { const i = W(C.a + k), j = W(i + 1), onD = k <= k1; v = Math.min(onD ? limD[j] : lim1[j], gain(v, onD ? segD[i] : segR[i])); tD += (onD ? segD[i] : segR[i]) / Math.max(v, 1); tR += segR[i] / Math.max(vR[j], 1); }
+    DEF_COST[id] = tD - tR; DEF_OK[id] = DEF_COST[id] < 0.35 ? 1 : 0;
+  });
+  DRL = smooth(DEF_OK);
+}
 // a pass round the outside: only into a fast corner, and not on the narrow mountain road, nor round Wigeno's long tight turns,
 // where the outside car slides off, nor in snow
 const outsideOK = (C, sk) => limits(-1, sk)[C.apex] > 25 && !TRACK.alpine && !TRACK.garden && !SNOWING;
@@ -3532,11 +3588,13 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // heading for, a rival backing out of a pass slows before it moves back in behind; and closing fast, a car a little to one
     // side counts too, since their paths may yet meet)
     const wide = (c.tac === 1 || c.tac === 3 || c.tac === 6) && o === c.tacTgt ? 2.3 : 2.3 + Math.min(1.5, 0.2 * Math.max(0, vf - ov)); // (not the car it is going past on purpose)
-    if (dp > 0 && dp < Math.max(40, vf * 2.5) && (Math.abs(o.lat - c.lat) < wide || Math.abs(o.lat - (c.wantLat ?? c.lat)) < 2.3)) { // (looking further ahead at speed)
+    const inLine = Math.abs(o.lat - c.lat) < wide;
+    if (dp > 0 && dp < Math.max(40, vf * 2.5) && (inLine || Math.abs(o.lat - (c.wantLat ?? c.lat)) < 2.3)) { // (looking further ahead at speed)
       const room = dp - 2 * CAR_HL - ((c.tac === 5 && o === c.tacTgt ? 0.8 + 0.07 * Math.max(vf, 0) : 1.2 + 0.1 * Math.max(vf, 0)) + (calm ? 1.5 : 0));
       const safe = (r) => (r > 0 ? ov + Math.sqrt(10 * r) : ov + r * 1.5);
       let v = safe(room);
       if (c.tac === 4 && o === c.tacTgt && toBrake > 5 && !IN_CORNER[c.idx]) v = Math.min(v, Math.max(safe(room - SWB_GAP), ov - 0.5)); // (the switchback's extra room: by easing off, never slower than it)
+      if (!inLine) v = Math.max(v, ov - 1.5); // (only heading in behind it, beside it still, as after backing out of a pass: it eases off and drops back, rather than braking hard; the manners below keep it from moving across onto that car)
       follow = Math.min(follow, v);
     }
     if (lz > 0 && lz < Math.max(30, vf * 1.5) && Math.abs(lx) < 2.6 && (ov < 6 || ov < vf - 10) && ov < vf - 4) slowInWay = o; // an almost stopped or crawling car ahead (stuck, or crashed): steer round it
@@ -3559,7 +3617,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // and up the inside mid-corner, where a rival may put its wheels right to the road's edge (onto a kerb): room, and the room needed
   const inEdge = (i, s) => Math.max(s > 0 ? EDGE_L[i] : EDGE_R[i], HW - CAR_HW - 0.15), roomIn = (o, s) => inEdge(o.idx, s) - s * o.lat, needIn = 2 * CAR_HW + 0.3;
   if (c.tac && c.tac !== 2 && !T) endPlan(c);
-  if ((c.tac === 1 || c.tac === 2 || c.tac === 4) && c.tacC !== cid) endPlan(c, c.tac === 1 && T && gT < 0 ? 'done' : null); // the corner's middle is behind (a dive that got ahead: done)
+  if ((c.tac === 1 || c.tac === 4) && c.tacC !== cid) endPlan(c, c.tac === 1 && T && gT < 0 ? 'done' : null); // the corner's middle is behind (a dive that got ahead: done)
+  if (c.tac === 2 && c.tacC !== cid && (IN_CORNER[c.idx] - 1 !== c.tacC || Math.abs(DRL[c.idx] - RL[c.idx]) < 0.5)) endPlan(c); // a defence: on the way out, once back on the racing line
   const lineAtEdge = (i) => EDGE_L[i] - RL[i] < 1 || EDGE_R[i] + RL[i] < 1; // the racing line within 1 m of the edge of the road here
   const atEdge = lineAtEdge(c.idx) || lineAtEdge(W(c.idx + Math.round((5 + speed * 0.4) / DS)));
   if (c.tac === 5 && (!straight || toBrake < 25 || gT > 45 || gT < 2 * CAR_HL || atEdge)) endPlan(c); // (where the line runs along the edge, it keeps to the line)
@@ -3586,7 +3645,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   }
   if (c.tac === 6) {
     const s = c.tacSide;
-    if (IN_CORNER[c.idx] - 1 !== c.tacC) endPlan(c, gT < 0 ? 'done' : null); // out of the corner
+    if (IN_CORNER[c.idx] - 1 !== c.tacC) { if (gT < 0) endPlan(c, 'done'); else { endPlan(c); c.atkCool = 1.5; } } // out of the corner (not past: no new move straight away, as into the next bend of an S)
     else if (gT < -(2 * CAR_HL + 1)) endPlan(c, 'done');
     else if (gT > 2 * CAR_HL - 0.5) { // no overlap yet: the inside must stay open, and it must keep gaining
       if (roomIn(T, s) < needIn + 0.1) { if ((c.tacCov += dt) > 0.05) endPlan(c, 'giveup', 6); } else c.tacCov = 0; // (it has no claim to the room yet: it backs out at once)
@@ -3630,12 +3689,14 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // close behind on a straight with room to spare: tuck into its slipstream
     if (c.tac === 0 && TOW[difficulty] && o && straight && !atEdge && g < 40 && g > 2 * CAR_HL + 1 && toBrake > 40 && vf - closing(o) < 4) { c.tac = 5; c.tacTgt = o; }
   }
-  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 5) && C && behind && c.defTry !== cid && gapB > 4.6 && gapB < Math.max(12, speed * 0.6) && closing(behind) >= vf - 0.5) {
-    // someone close behind and gaining: one move to cover the inside, made before the braking starts, then held
-    const vA = limits(-1, sk)[C.apex], brakeDist = Math.max(0, vf * vf - vA * vA) / (2 * SURF.decel * 0.85);
-    if (toStart > brakeDist + 15 && toStart < 150) {
+  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 5) && C && behind && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
+    // someone close behind (near enough to dive) and as quick or quicker, into a corner it must brake hard for: one move to cover
+    // the inside, made on the straight before the braking starts, then held: only as far across as shuts the inside, and from
+    // there it follows the defensive line (DRL) round the corner, back to the racing line on the way out
+    const vA = LIM[C.apex], brakeDist = Math.max(0, vf * vf - vA * vA) / (2 * SURF.decel * 0.85), vApp = Math.min(SURF.vmax, Math.sqrt(vf * vf + 10 * toStart)); // (vApp: about the speed it will reach first)
+    if (DEF_OK[cid] && toStart > brakeDist + 15 && toStart < 150 && vA < vApp * 0.85) {
       c.defTry = cid;
-      if (rng() < DEFEND_CHANCE[difficulty]) { c.tac = 2; c.tacTgt = null; c.tacSide = C.ins; c.tacC = cid; c.defLat = C.ins * Math.max(RL_LIM * 0.75, Math.min(RL_LIM, c.lat * C.ins)); } // the spot is fixed now: one move
+      if (rng() < DEFEND_CHANCE[difficulty]) { c.tac = 2; c.tacTgt = null; c.tacSide = C.ins; c.tacC = cid; c.defLat = C.ins * clamp(Math.max(DEF_LAT[cid], c.lat * C.ins), 0, RL_LIM); } // the spot is fixed now: one move
     }
   }
   // mid-corner: close behind a car that has run wide, with the inside open and clearly quicker than it is going: up the inside
@@ -3645,7 +3706,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // (faster: it could go clearly quicker here than that car is going, but is not closing on it at over 4 m/s: no lunges)
     const o = ahead, ins = CI.ins, into = (c.idx - CI.a + N) % N, apex = (CI.apex - CI.a + N) % N;
     const faster = LIM[c.idx] > closing(o) + 1.5 && vf - closing(o) < 4, open = roomIn(o, ins) >= needIn + 0.2 && (RL[o.idx] - o.lat) * ins > 1; // (wide: over 1 m off the line, outwards)
-    if (into < apex - 1 && faster && open && laneClear(o.lat + ins * (needIn + 0.15))) {
+    const side = (c.lat - o.lat) * ins > -0.5; // (already on its inside, or right behind it: it never crosses behind it, mid-corner, to get there)
+    if (into < apex - 1 && faster && open && side && laneClear(o.lat + ins * (needIn + 0.15))) {
       c.cutTry = cutKey;
       if (rng() < ATTACK_CHANCE[difficulty]) { c.tac = 6; c.tacSide = ins; c.tacTgt = o; c.tacC = IN_CORNER[c.idx] - 1; c.tacCov = 0; c.tacSlow = 0; traceEvent(c, 'inside', ins); }
     }
@@ -3655,7 +3717,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     : c.gridHold ? c.slot.lane
     : c.tac === 1 && c.tacIns ? c.tacSide * RL_LIM * 0.95 // down the inside: there first, before the racing line sweeps across to it
     : c.tac === 1 && T2 ? clamp(T2.lat + c.tacSide * (2 * CAR_HW + 0.8), -RL_LIM, RL_LIM) // round the outside, beside it
-    : c.tac === 2 ? c.defLat // cover the inside (or stay, if already there)
+    : c.tac === 2 ? c.tacSide * Math.max(c.tacSide * c.defLat, c.tacSide * DRL[c.idx]) // cover the inside (or stay, if already there), then the defensive line once it is further in
     : c.tac === 3 && c.tacDive && c.tacIns ? c.tacSide * RL_LIM * 0.9 // across to the inside of the road, for a dive
     : c.tac === 6 && T2 ? c.tacSide * Math.min(inEdge(c.idx, c.tacSide), Math.max(c.tacSide * T2.lat + needIn + 0.15, c.tacSide * c.lat)) // up the inside of it (or further in, where it already is), the wheels at most at the road's edge
     : c.tac === 3 && T2 ? clamp(c.tacSide * Math.max(c.tacSide * (T2.lat + c.tacSide * (2 * CAR_HW + 0.8)), c.tacSide * c.lat), -RL_LIM, RL_LIM) // beside it (or wider, where it already is)
@@ -3673,7 +3735,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   c.wantLat = wantLat; c.wantWhy = why; // (kept for testing)
   // following the racing line (in a slipstream, a little off it, by dev): its shape is followed further ahead, where the car aims
   const free = !c.tac || c.tac === 4 || c.tac === 5 || c.isPlayer, dev = c.tac === 5 || c.isPlayer ? wantLat - RL[c.idx] : 0;
-  return { wantLat, dev, onLine: free && !c.gridHold && !c.pitGo && !slowInWay && !squeezed && wantLat === before && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 };
+  const defOnLine = c.tac === 2 && c.tacSide * DRL[c.idx] >= c.tacSide * c.defLat; // (defending, where the defensive line has come in past its spot: it follows that line's shape)
+  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !squeezed && wantLat === before && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 };
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
@@ -3686,13 +3749,15 @@ function aiTarget(c, dt) {
   const ld = 5 + speed * 0.4, j = W(c.idx + Math.round(ld / DS)), rate = dt * (plan.moveFast ? 3.5 : 2.6);
   // on the racing line, ease the offset from it to nothing; holding a place across the road, ease that place itself
   // (the racing line swings across the road through a corner, and the car must not be dragged along with it)
-  if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = RL[j] + c.dev; }
-  else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - RL[j]; }
+  const LN = plan.def ? DRL : RL; // (the line it follows: defending, the defensive line)
+  if (plan.def !== !!c.lineDef) { c.dev += (c.lineDef ? DRL[j] : RL[j]) - LN[j]; c.lineDef = plan.def; } // (switching lines: no jump in where it aims)
+  if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = LN[j] + c.dev; }
+  else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - LN[j]; }
   // drifting away from the racing line towards the road edge (the line itself sweeps across the road through a corner, so
   // what counts is the drift from it), and less than about 0.8 s from the edge: aim further in (and, below, ease off the pedals)
-  const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((RL[W(c.idx + 2)] - RL[W(c.idx - 2)]) / (4 * DS)) * vf;
+  const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((LN[W(c.idx + 2)] - LN[W(c.idx - 2)]) / (4 * DS)) * vf;
   const drift = (vLat - lineV) * Math.sign(c.lat), room = HW - Math.abs(c.lat), edgeRisk = drift > 0.5 ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
-  const aim = onRoadLat(j, RL[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk); c.edgeRisk = edgeRisk; // (kept for testing)
+  const aim = onRoadLat(j, LN[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk); c.edgeRisk = edgeRisk; // (kept for testing)
   const dx = TX[j] + NX[j] * aim - c.x, dz = TZ[j] + NZ[j] * aim - c.z;
   const lz = dx * sy + dz * cy, lx = dx * cy - dz * sy;
   let d = Math.atan2(2 * L * lx, Math.max(lz * lz + lx * lx, 1));
@@ -3708,17 +3773,17 @@ function aiTarget(c, dt) {
   // its speed limit on the racing line, looking about half a second ahead so the braking starts in time;
   // off the line, no faster than the limit of the lane it is in. A damaged car can't corner as fast
   // A little off the line while following it, or beside or behind another car on a straight, no faster than the paths beside
-  // the line allow. Holding a place across the road (to dive down the inside, or to defend), or well off the line, also no
-  // faster than the fixed lanes allow, where it is and where it is heading. And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
+  // the line allow. Holding a place across the road (to pass), or well off the line, also no faster than the fixed lanes
+  // allow, where it is and where it is heading (a dive and a defence have speed tables of their own). And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
   // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
-  const sk = sk0 * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(plan.dive ? 10 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
+  const sk = sk0 * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1), LIM = limits(plan.dive ? 10 : plan.def ? 11 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
   const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || c.rejoinT > 0 ? false : !plan.onLine || offNow > 2.5, skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
   const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
   let vt = 1e9;
   for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) {
     const i = W(c.idx + k); let v = LIM[i];
-    if (off && !plan.dive) v = Math.min(v, sideLimit(i, c.lat, skNow), sideLimit(i, c.hold, skAim));
-    if (off && lanes && !plan.dive) v = Math.min(v, laneLimit(i, latNow, skNow), laneLimit(i, latAim, skAim));
+    if (off && !plan.dive && !plan.def) v = Math.min(v, sideLimit(i, c.lat, skNow), sideLimit(i, c.hold, skAim));
+    if (off && lanes && !plan.dive && !plan.def) v = Math.min(v, laneLimit(i, latNow, skNow), laneLimit(i, latAim, skAim));
     vt = Math.min(vt, v);
   }
   vt = Math.min(vt, plan.follow); // a safe gap to the car in front
@@ -3786,7 +3851,7 @@ function resetRace() {
     // past the grip limit, rivals push less hard in rain and snow, and on Wigeno's and Suzuka's tight corners (there it costs more than it gains)
     if (c.skill > 1) c.skill = 1 + (c.skill - 1) * (WET ? 0.5 : SNOWING ? 0.4 : 1) * (TRACK.garden || TRACK.eight ? GARDEN_PUSH : 1);
     c.skillNow = c.skill;
-    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, atkTry: -1, defTry: -1, atkCool: 0 });
+    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
     // played on a phone: the steering assist (with a gentler lift-off and an anti-spin helper, see playerTarget and stepCar)
     // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full)
@@ -5723,7 +5788,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
-  keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
