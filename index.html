@@ -3131,7 +3131,7 @@ const ALL = SPECS.map((s, id) => {
     grounded: true, gPrev: 0, airT: 0, ax: 0, alat: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0, bounce: 0, bounceV: 0,
     up: new THREE.Vector3(0, 1, 0), idx: 0, prevIdx: 0, lat: 0, tdist: 0, onRoad: true, kerb: false, inWater: false, slipF: 0, slipR: 0,
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
-    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
+    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
     skid: [null, null, null, null], hitCool: 0, draft: 0, gate: 0, gpx: 0, gpz: 0,
     dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
     script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pitDur: 0, pitPlan: null, pits: 0, ghostT: 0, // tyre wear (0 new), fuel (1 full) and pit stops
@@ -3512,7 +3512,15 @@ const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true
 // must be by the braking point to go on with the dive (it brakes later, and gains under braking; from further back the other
 // car's line reaches the inside first, and it backs out while there is still room); and the extra room it leaves before
 // braking in a switchback
-const DIVE_REACH = [3, 4, 6, 8], DIVE_GO = [1, 1.5, 2.5, 3], SWB_GAP = 4;
+const DIVE_REACH = [3, 4, 6, 8], DIVE_GO = [1.5, 2.5, 4, 5], SWB_GAP = 4;
+// mistakes, by difficulty: the chance of one at each corner, in clean air. With a car within about a second behind it, two and
+// a half times that (pressure), and half on the first lap. Nearly half of them are running wide out of the corner, a wheel or
+// two over the edge, easing off, for about a second (not where a wall lines the outside, nor on the mountain road: there it
+// brakes too early instead), three in ten
+// braking too early (8-15% too slow into the corner), and a quarter a fluffed exit (a moment: it lifts right off for
+// one to one and a half seconds). They cost from a few tenths to a second or two, and keep a race from settling into a procession. (Braking too
+// late cost nothing: the car simply slowed mid-corner)
+const ERR_CHANCE = [0.075, 0.055, 0.04, 0.03];
 const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes (less in rain, less again in snow)
 // the corner each point is in, from where it starts to bend to 12 m past its end (its number + 1; 0 on a straight). Most moves
 // start on the straights; in a corner only one: up the inside of a car that has run wide (plan 6)
@@ -3615,7 +3623,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     const wide = (c.tac === 1 || c.tac === 3 || c.tac === 6) && o === c.tacTgt ? 2.3 : 2.3 + Math.min(1.5, 0.2 * Math.max(0, vf - ov)); // (not the car it is going past on purpose)
     const inLine = Math.abs(o.lat - c.lat) < wide;
     if (dp > 0 && dp < Math.max(40, vf * 2.5) && (inLine || Math.abs(o.lat - (c.wantLat ?? c.lat)) < 2.3)) { // (looking further ahead at speed)
-      const room = dp - 2 * CAR_HL - ((c.tac === 5 && o === c.tacTgt ? 0.8 + 0.07 * Math.max(vf, 0) : 1.2 + 0.1 * Math.max(vf, 0)) + (calm ? 1.5 : 0));
+      const room = dp - 2 * CAR_HL - ((c.tac === 5 && o === c.tacTgt ? 0.5 + 0.05 * Math.max(vf, 0) : 1.2 + 0.1 * Math.max(vf, 0)) + (calm ? 1.5 : 0));
       const safe = (r) => (r > 0 ? ov + Math.sqrt(10 * r) : ov + r * 1.5);
       let v = safe(room);
       if (c.tac === 4 && o === c.tacTgt && toBrake > 5 && !IN_CORNER[c.idx]) v = Math.min(v, Math.max(safe(room - SWB_GAP), ov - 0.5)); // (the switchback's extra room: by easing off, never slower than it)
@@ -3627,6 +3635,25 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // that overlaps from just behind, on either side (and moving back to its line after a pass, nor onto one coming up fast
     // from further back)
     if (Math.abs(lx) < 3.6 && (Math.abs(lz) < 4.6 || (lz > -7 - (c.rejoinT > 0 ? 2 * Math.max(0, ov - vf) : 0) && lz < 0 && Math.abs(lx) > 1.3))) { if (lx > 0) latMax = Math.min(latMax, o.lat - 2.7); else latMin = Math.max(latMin, o.lat + 2.7); }
+  }
+  // a mistake at the next corner? Rolled once, just past the last corner's middle (where a fluffed exit there starts)
+  if (c.errW > 0) c.errW -= dt;
+  if (c.errRoll !== cid) {
+    if (c.errC >= 0 && c.errC === c.errRoll) { // (just past the middle of the corner it was for)
+      if (c.errType === 3) c.errT = 0.9 + 0.5 * rng();
+      if (c.errType === 1) { c.errW = 0.9 + 0.5 * rng(); c.errSide = -CORNERS[c.errC].ins; }
+    }
+    c.errRoll = cid; c.errC = -1;
+    if (!c.isPlayer && !c.gridHold && !c.pitGo && C) {
+      const press = behind && gapB < Math.max(15, speed * 0.9) ? 2.5 : 1;
+      if (rng() < ERR_CHANCE[difficulty] * press * (calm ? 0.5 : 1)) {
+        const r = rng(); c.errC = cid; c.errType = r < 0.45 ? 1 : r < 0.75 ? 2 : 3;
+        if (c.errType === 1 && TRACK.alpine) c.errType = 2; // (on the mountain road, a wall or a drop beside it)
+        if (c.errType === 1) for (let k = 0; k < 40; k++) if (WALL[W(C.apex + k)] & (C.ins > 0 ? 2 : 1)) { c.errType = 2; break; } // (a wall on the outside)
+        c.errK = c.errType === 2 ? 0.85 + 0.07 * rng() : 1;
+        traceEvent(c, 'err', c.errType);
+      }
+    }
   }
   const straight = !IN_CORNER[c.idx] && LIM[c.idx] > vf * 1.1, need = 2 * CAR_HW + 0.6; // straight: also not a fast bend taken near the limit; need: room beside a car for another
   if (c.atkCool > 0) c.atkCool -= dt;
@@ -3776,13 +3803,15 @@ function aiTarget(c, dt) {
   // (the racing line swings across the road through a corner, and the car must not be dragged along with it)
   const LN = plan.def ? DRL : RL; // (the line it follows: defending, the defensive line)
   if (plan.def !== !!c.lineDef) { c.dev += (c.lineDef ? DRL[j] : RL[j]) - LN[j]; c.lineDef = plan.def; } // (switching lines: no jump in where it aims)
-  if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = LN[j] + c.dev; }
+  const wide = c.errW > 0; // (a mistake: running wide out of a corner, over the edge of the road)
+  if (wide) { c.dev = approach(c.dev, c.errSide * 4.5, rate * 1.4); c.hold = LN[j] + c.dev; }
+  else if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = LN[j] + c.dev; }
   else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - LN[j]; }
   // drifting away from the racing line towards the road edge (the line itself sweeps across the road through a corner, so
   // what counts is the drift from it), and less than about 0.8 s from the edge: aim further in (and, below, ease off the pedals)
   const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((LN[W(c.idx + 2)] - LN[W(c.idx - 2)]) / (4 * DS)) * vf;
-  const drift = (vLat - lineV) * Math.sign(c.lat), room = HW - Math.abs(c.lat), edgeRisk = drift > 0.5 ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
-  const aim = onRoadLat(j, LN[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk); c.edgeRisk = edgeRisk; // (kept for testing)
+  const drift = (vLat - lineV) * Math.sign(c.lat), room = HW - Math.abs(c.lat), edgeRisk = drift > 0.5 && !wide ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
+  const aim = wide ? clamp(LN[j] + c.dev, -HW - 1.2, HW + 1.2) : onRoadLat(j, LN[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk); c.edgeRisk = edgeRisk; // (kept for testing)
   const dx = TX[j] + NX[j] * aim - c.x, dz = TZ[j] + NZ[j] * aim - c.z;
   const lz = dx * sy + dz * cy, lx = dx * cy - dz * sy;
   let d = Math.atan2(2 * L * lx, Math.max(lz * lz + lx * lx, 1));
@@ -3808,9 +3837,12 @@ function aiTarget(c, dt) {
   // at each point looked at: the line swings across the road through a corner, so the car's place across the road, set
   // against the line a few metres on, would look far off it when it is not: in Spa's Eau Rouge, braking for a kink taken flat)
   const offL = c.lat - RL[c.idx];
+  // a mistake at the next corner (see racecraft): braking too early, from 120 m before it starts to bend until its middle
+  const eC = c.errC >= 0 && c.errType === 2 ? CORNERS[c.errC] : null, eSpan = eC ? ((eC.apex - eC.a + N) % N) + 60 : 0;
   let vt = 1e9;
   for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * AIT.look) / DS)); k <= n; k += 2) {
     const i = W(c.idx + k); let v = LIM[i];
+    if (eC && NEXT_C[i] === c.errC && (eC.apex - i + N) % N < eSpan) v *= c.errK;
     if (off && !plan.dive && !plan.def) v = Math.min(v, sideLimit(i, RL[i] + offL, skNow), sideLimit(i, RL[i] + c.dev, skAim));
     if (off && lanes && !plan.dive && !plan.def) v = Math.min(v, laneLimit(i, latNow, skNow), laneLimit(i, latAim, skAim));
     vt = Math.min(vt, v);
@@ -3829,6 +3861,8 @@ function aiTarget(c, dt) {
   // short of the turn it wants, brake gently, so it slows to a speed it can turn at
   else if (short > 0.03 && vf > 8) { const k = clamp((short - 0.03) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, 0.3 * k); }
   if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * edgeRisk); } // running out of road
+  if (c.errT > 0) { c.errT -= dt; c.in.thr = 0; } // a fluffed exit
+  if (c.errW > 0) c.in.thr *= 0.5; // (running wide, it eases off)
   if (vf < -1) { c.in.thr = 1; c.in.brk = 0; }
   return d;
 }
@@ -3880,7 +3914,7 @@ function resetRace() {
     // past the grip limit, rivals push less hard in rain and snow, and on Wigeno's and Suzuka's tight corners (there it costs more than it gains)
     if (c.skill > 1) c.skill = 1 + (c.skill - 1) * (WET ? 0.5 : SNOWING ? 0.4 : 1) * (TRACK.garden || TRACK.eight ? GARDEN_PUSH : 1);
     c.skillNow = c.skill;
-    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, atkTry: -1, defTry: -1, atkCool: 0 });
+    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineDef: false, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
     // played on a phone: the steering assist (with a gentler lift-off and an anti-spin helper, see playerTarget and stepCar)
     // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full). On a controller or keyboard,
@@ -5728,7 +5762,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), switch (value: the new side), dive (value: side), giveup (value: why: 1 the other car pulled away, 2 not gaining, ' +
       '3 not near enough at the braking point, 4 its side covered, 5 no overlap at the turn-in, 6 the inside closed, 7 not gaining mid-corner), done (passed), ' +
-      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side).',
+      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit).',
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
