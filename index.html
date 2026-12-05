@@ -3756,7 +3756,9 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   for (let k = 1; k * DS < toBrake; k++) if (LIM[W(c.idx + k)] < vf - 0.3) { toBrake = k * DS; break; }
   // how fast it could go here (and about a second on): a car ahead well below that is a slow car, to be passed, even when this
   // one has already been held down to its speed
-  const pace = Math.min(LIM[c.idx], LIM[W(c.idx + Math.max(5, Math.round(vf / DS)))]);
+  // (flat out, no faster than its engine will take it in the next couple of seconds: up a steep hill, Spa's Raidillon, cars run at
+  // 135-155 km/h held back by the climb, far below what grip alone would allow, and every car ahead there looked like a dawdler)
+  const pace = Math.min(LIM[c.idx], LIM[W(c.idx + Math.max(5, Math.round(vf / DS)))], c.in.thr > 0.9 ? vf + Math.max(0, c.ax) * 2 + 3 : 1e9);
   let ahead = null, gapA = 1e9, behind = null, gapB = 1e9, follow = 1e9, slowInWay = null;
   let latMin = -EDGE_R[c.idx], latMax = EDGE_L[c.idx];
   for (const o of cars) {
@@ -3772,7 +3774,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // side counts too, since their paths may yet meet)
     // a crawling car (stuck, or crashed), or one simply far slower than this car could go here and not speeding up (a driver
     // dawdling, or one that has made a mistake; not the field getting away at the start): it steers round it, below
-    const crawl = ((ov < 6 || ov < vf - 10) && ov < vf - 4) || (!c.gridHold && ov < pace * 0.8 && ov < pace - 6 && o.ax < 2.5);
+    const crawl = ((ov < 6 || ov < vf - 10) && ov < vf - 4) || (!c.gridHold && ov < pace * 0.8 && ov < pace - 6 && o.ax < 2.5 && o.in.thr < 0.9); // (a car flat out is not dawdling)
     const wide = ((c.tac === 1 || c.tac === 3 || c.tac === 6) && o === c.tacTgt) || crawl ? 2.3 : 2.3 + Math.min(1.5, 0.2 * Math.max(0, vf - ov)); // (not the car it is going past on purpose, nor a slow one)
     const inLine = Math.abs(o.lat - c.lat) < wide;
     if (dp > 0 && dp < Math.max(40, vf * 2.5) && (inLine || Math.abs(o.lat - (c.wantLat ?? c.lat)) < 2.3)) { // (looking further ahead at speed)
@@ -3967,7 +3969,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
-const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105, yawK: 0.12, shortBrk: 0.3 };
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.11, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -4057,9 +4059,10 @@ function aiTarget(c, dt) {
   c.in.thr *= clamp(AIT.thrOff[difficulty] - (AIT.thrK[difficulty] * Math.abs(c.alat)) / (muNow * G), 0.25, 1);
   if (Math.abs(c.slipR) > AIT.slip) c.in.thr *= 0.5;
   if (Math.abs(c.slipR) > 0.18) { c.in.thr *= 0.5; c.in.brk *= 0.5; } // the rear is sliding: ease off both pedals
-  // the front tyres are at their limit and the car still isn't turning enough (running wide): lift, and if it is well
-  // short of the turn it wants, brake gently, so it slows to a speed it can turn at
-  else if (short > 0.03 && vf > 8) { const k = clamp((short - 0.03) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, AIT.shortBrk * k); }
+  // the front tyres are at their limit and the car still isn't turning enough (running wide): lift, the more the further it
+  // is short of the turn it wants (only lift: braking there too, at the tyres' limit, took grip from the front and let the back
+  // slide, and up Spa's Raidillon the whole field dabbed the brakes where it could stay nearly flat)
+  else if (short > 0.05 && vf > 8) { const k = clamp((short - 0.05) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, AIT.shortBrk * k); }
   if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * edgeRisk); } // running out of road
   if (c.errT > 0) { c.errT -= dt; c.in.thr = 0; } // a fluffed exit
   if (c.errW > 0) c.in.thr *= 0.5; // (running wide, it eases off)
