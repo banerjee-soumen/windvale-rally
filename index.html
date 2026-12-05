@@ -3250,6 +3250,8 @@ function setRoster(seats, mySeat, rivals = true) {
   cars.forEach((c, k) => { c.slot = GRID_SLOTS[k]; });
   applyNames();
 }
+// with the race trace on (testing how the rivals attack), the player starts first, the rivals in their usual order behind
+function playerOnPole() { [player, ...cars.filter((c) => c !== player)].forEach((c, k) => { c.slot = GRID_SLOTS[k]; }); }
 function applyNames() { for (const c of ALL) c.name = c.isPlayer ? 'You' : c.human ? seatName(c.seat) : c.spec.name; }
 function dropCar(c) {
   if (!c) return;
@@ -4873,7 +4875,7 @@ function beginRace() {
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
 }
-function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); beginRace(); }
+function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); if (TRACE_ON) playerOnPole(); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
   if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
