@@ -3196,7 +3196,11 @@ function stepCar(c, dt) {
   let drive = 0, brakeAmt, rpm;
   if (!c.reverse) {
     let wr = vabs * GEARS[c.gear - 1] * RPM_K;
-    if (c.shiftT <= 0) { if (wr > 6700 && c.gear < GEARS.length) { c.gear++; c.shiftT = 0.2; } else if (wr < 2900 && c.gear > 1) { c.gear--; c.shiftT = 0.1; } }
+    // the automatic gearbox: up a gear near the red line; down a gear as soon as the lower one would turn the engine no faster
+    // than 6000 rpm, so out of a corner the car is in the gear that pulls hardest, not a high gear lugging at low revs (it
+    // waited for 2900 rpm before, and felt sluggish). Into first only at a crawl, where second already has all the grip can take
+    const downTo = c.gear > 1 ? (wr * GEARS[c.gear - 2]) / GEARS[c.gear - 1] : 1e9;
+    if (c.shiftT <= 0) { if (wr > 6700 && c.gear < GEARS.length) { c.gear++; c.shiftT = 0.2; } else if (downTo < (c.gear === 2 ? 4450 : 6000)) { c.gear--; c.shiftT = 0.1; } }
     wr = vabs * GEARS[c.gear - 1] * RPM_K;
     rpm = Math.max(IDLE, wr);
     if (c.gear === 1 && wr < 3000) rpm = Math.max(rpm, IDLE + thr * 2600);
