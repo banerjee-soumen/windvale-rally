@@ -3609,19 +3609,21 @@ const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true
 const DIVE_REACH = [3, 4, 6, 8], DIVE_GO = [1.5, 2.5, 4.5, 6], SWB_GAP = 4;
 // pushing: the closer a rival is to the car ahead, the harder it pushes: a third of the way within 3 s of it, two thirds
 // within 2 s, all the way within 1 s; and a rival with a car within 1 s behind it pushes half way to keep it there. All the
-// way, it corners this much faster and brakes later to match (half that in snow), and makes three times as many mistakes
+// way, it corners this much faster and brakes later to match (half that in snow), and makes twice as many mistakes
 // (see ERR_CHANCE). Cruising, with nobody near, it drives at its own pace (TRACK_PACE)
 const PUSH_MAX = [0.015, 0.02, 0.025, 0.03];
 // the first lap is calm (more room, no dives, switchbacks or defending, half the mistakes) only until 60 m past the end of
 // the first corner, so the field doesn't tangle there; then everyone races
 const CALM_END = CORNERS.length ? ((CORNERS[NEXT_C[0]].b + N) % N) * DS + 60 : 0;
-// mistakes, by difficulty: the chance of one at each corner, cruising. Pushing, up to three times that (see PUSH_MAX), and half
+// mistakes, by difficulty: the chance of one at each corner, cruising. Pushing, up to twice that (see PUSH_MAX), and half
 // on the calm start. Nearly half of them are running wide out of the corner, a wheel or two over the edge, easing off, for
 // about a second (not where a wall lines the outside, nor on the mountain road: there it brakes too early instead), three in ten
 // braking too early (8-15% too slow into the corner), and a quarter a fluffed exit (a moment: it lifts right off for
 // one to one and a half seconds). They cost from a few tenths to a second or two, and keep a race from settling into a procession. (Braking too
 // late cost nothing: the car simply slowed mid-corner)
-const ERR_CHANCE = [0.045, 0.035, 0.025, 0.018];
+// (Cut by 60%, and pushing from three times to twice, once the slipstream became strong enough to bring a chasing car back:
+// Elite, about one mistake every 8 laps of Spa cruising, one every 4 pushing hard)
+const ERR_CHANCE = [0.018, 0.014, 0.01, 0.007];
 const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes (less in rain, less again in snow)
 // the corner each point is in, from where it starts to bend to 12 m past its end (its number + 1; 0 on a straight). Most moves
 // start on the straights; in a corner only one: up the inside of a car that has run wide (plan 6)
@@ -3801,7 +3803,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     }
     c.errRoll = cid; c.errC = -1;
     if (!c.isPlayer && !c.gridHold && !c.pitGo && C) {
-      if (rng() < ERR_CHANCE[difficulty] * (1 + 2 * c.pushF) * (calm ? 0.5 : 1)) {
+      if (rng() < ERR_CHANCE[difficulty] * (1 + c.pushF) * (calm ? 0.5 : 1)) {
         const r = rng(); c.errC = cid; c.errType = r < 0.45 ? 1 : r < 0.75 ? 2 : 3;
         if (c.errType === 1 && TRACK.alpine) c.errType = 2; // (on the mountain road, a wall or a drop beside it)
         if (c.errType === 1) for (let k = 0; k < 40; k++) if (WALL[W(C.apex + k)] & (C.ins > 0 ? 2 : 1)) { c.errType = 2; break; } // (a wall on the outside)
