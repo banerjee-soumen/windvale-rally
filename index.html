@@ -4075,7 +4075,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       if (roomAhead(o, s, 1.5) >= need && laneClear(o.lat + s * (2 * CAR_HW + 0.8))) { c.slingTry = key; c.tac = 3; c.tacSide = s; c.tacDive = false; c.tacIns = s === C.ins; c.tacTgt = o; c.tacT = 0; c.tacSw = 0; c.tacCov = 0; c.tacSlow = 0; c.tacG0 = g; c.tacC = cid; c.tacSling = true; c.slingHold = 0; traceEvent(c, 'sling', s); }
     }
   }
-  if (!c.gridHold && (!c.isPlayer || c.defTest) && !calm && (c.tac === 0 || c.tac === 5) && C && behind && !mate(behind) && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
+  if (!c.gridHold && !DRILL && (!c.isPlayer || c.defTest) && !calm && (c.tac === 0 || c.tac === 5) && C && behind && !mate(behind) && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
     // someone close behind (near enough to dive) and as quick or quicker, into a corner it must brake hard for: one move to cover
     // the inside, made on the straight before the braking starts, then held: only as far across as shuts the inside, and from
     // there it follows the defensive line (DRL) round the corner, back to the racing line on the way out
@@ -4374,6 +4374,7 @@ function matchStep(dt) {
 }
 function updateRace(dt) {
   const racing = state === 'race' || state === 'finished';
+  if (DRILL && state === 'race') drillStep(dt);
   matchStep(dt);
   let lead = -1e18; for (const c of cars) if (c.human && c.score > lead) lead = c.score;
   for (const c of cars) {
@@ -5115,7 +5116,7 @@ function togglePause(forceOn) {
     const p = $('pause'); if (p.hidden) setPauseText(true); p.hidden = !p.hidden; return;
   }
   if (state === 'paused' && !forceOn) { state = pausedFrom; $('pause').hidden = true; SFX.ctx?.resume(); keys.clear(); return; }
-  if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); }
+  if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); if (DRILL && drill.n > drill.saved) { saveTrace(); drill.saved = drill.n; } } // (dive practice: the tries so far, to Downloads)
 }
 // each track card shows your best lap there in the weather picked
 function updateMenuBest() { cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather), null); e.querySelector('.tbest').textContent = t != null ? `Your best lap: ${fmt(t)}` : 'No best lap yet'; }); }
@@ -6158,7 +6159,9 @@ function carEffects(c, dt, sy, cy, vf, speed) {
    steering, gear and grip. "Save a trace" (after the race, or in the pause menu) downloads it all as a file, with the
    track's shape, racing line and corners, so a lap can be compared with the rivals' laps afterwards.
    It is for tuning the rivals, not for players: it runs only on a page opened with ?trace=on (or straight from a file) */
-const TRACE_ON = location.protocol === 'file:' || (QS.has('trace') && !/^(off|0|no)$/i.test(QS.get('trace')));
+// dive practice (?dive=on in the link, see drillStep below) records a trace too
+const DRILL = QS.has('dive') && !/^(off|0|no)$/i.test(QS.get('dive'));
+const TRACE_ON = location.protocol === 'file:' || (QS.has('trace') && !/^(off|0|no)$/i.test(QS.get('trace'))) || DRILL;
 const TRACE_EVERY = 9; // physics steps between samples: 180 / 9 = 20 a second
 const TRACE_COLS = ['t', 's', 'lat', 'x', 'z', 'speed', 'thr', 'brk', 'hb', 'steer', 'steerIn', 'gear', 'rpm', 'slipF', 'slipR', 'alat', 'ax', 'flags', 'dmg', 'lap', 'plan', 'tgt'];
 const trace = { at: '', t: 0, step: 0, rows: new Map(), events: [], cols: TRACE_COLS };
@@ -6201,7 +6204,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), sling (a slingshot out of the slipstream, at the place the attack map gives) (value: side), switch (value: the new side), dive (value: side), giveup (value: why: 1 the other car pulled away, 2 not gaining, ' +
       '3 not near enough at the braking point, 4 its side covered, 5 no overlap at the turn-in, 6 the inside closed, 7 not gaining mid-corner), done (passed), ' +
-      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (on the player, each lap, with Match: the pace of the whole field, 1 as Elite).',
+      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (on the player, each lap, with Match: the pace of the whole field, 1 as Elite), drill (dive practice: a new try, value: the corner\'s number), drillEnd (value: metres the player came out ahead of the rival, - behind).',
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
@@ -6216,6 +6219,66 @@ function saveTrace() {
   return data;
 }
 $('traceRes').addEventListener('click', saveTrace);
+
+/* ============================== dive practice: a test, with ?dive=on in the link ==============================
+   For the player to show how they divebomb (December 2026), so the rivals' dive can be built from it. One rival, Mira, on the
+   racing line and not defending; the player tucked in 0.25 s behind it, in its slipstream, on the straight before a corner they
+   must brake hard for. 120 m past the corner, the next try, at the next such corner. Each try is marked in the trace (drill:
+   its corner; drillEnd: how far ahead of the rival the player came out), and the trace saves itself to Downloads after every 5
+   tries and on pausing. ?dive=1,5 picks the corners (by the game's numbers); otherwise each corner at the end of a straight */
+const drill = { on: false, n: 0, saved: 0, cid: -1, t: 0, slow: 0, endAl: 0, list: [], rival: null };
+function drillCorners() {
+  const arg = QS.get('dive') || '', nC = CORNERS.length;
+  if (/^[\d,\s]+$/.test(arg)) { const l = arg.split(',').map((x) => +x - 1).filter((x) => x >= 0 && x < nC); if (l.length) return l; }
+  const LIM = limits(-1, 1), out = [];
+  CORNERS.forEach((K, k) => {
+    const P = CORNERS[(k - 1 + nC) % nC], run = W(K.a - P.b) * DS; let top = 0;
+    for (let j = W(P.b); j !== K.a; j = W(j + 1)) top = Math.max(top, LIM[j]);
+    if (run >= 150 && LIM[K.apex] < 0.7 * top) out.push(k); // (a straight of 150 m or more into it, and a corner well slower than it)
+  });
+  return out.length ? out : [0];
+}
+// a car at point idx on the racing line, at speed v, pointing along the line, in the right gear, plan-free
+function drillPlace(c, idx, v) {
+  placeCar(c, idx, RL[idx]);
+  const px = (i) => TX[W(i)] + NX[W(i)] * RL[W(i)], pz = (i) => TZ[W(i)] + NZ[W(i)] * RL[W(i)];
+  c.yaw = Math.atan2(px(idx + 2) - px(idx - 2), pz(idx + 2) - pz(idx - 2));
+  c.vx = Math.sin(c.yaw) * v; c.vz = Math.cos(c.yaw) * v; c.vy = v * GRADE[idx];
+  let g = 1; while (g < GEARS.length && v * GEARS[g - 1] * RPM_K > 6500) g++;
+  c.gear = g; c.rpm = Math.max(IDLE, v * GEARS[g - 1] * RPM_K); c.shiftT = 0;
+  Object.assign(c, { lap: 1, cp: Math.min(3, Math.floor((4 * idx) / N)), finished: false, inPit: false, startDelay: 0, dmg: 0, stuckT: 0, offT: 0, wrongT: 0, dev: 0, hold: RL[idx], lineId: 0, gridHold: false, tac: 0, tacTgt: null, tacC: -1, rejoinT: 0, atkCool: 0, errC: -1, errT: 0, errW: 0, pushF: 0, chaseOf: null });
+  c.prog = c.lap * N + idx;
+}
+function drillStart() {
+  const R = drill.rival, nC = CORNERS.length, cid = drill.list[drill.n % drill.list.length], K = CORNERS[cid], P = CORNERS[(cid - 1 + nC) % nC];
+  // the rival as far as 350 m before the corner (less where the straight is shorter), at the speed it would have there coming out
+  // of the corner before (flat out, as the car accelerates); the player a car's length and 0.25 s behind it
+  const back = Math.min(350, Math.max(60, W(K.a - P.b) * DS - 25)), iR = W(K.a - Math.round(back / DS)), L = limits(-1, R.skill);
+  let v = L[P.apex]; for (let i = P.apex; i !== iR; i = W(i + 1)) v = Math.min(L[W(i + 1)], Math.sqrt(v * v + 2 * Math.max(0.3, ACC[Math.min(160, Math.round(v * 2))] - G * GRADE[i]) * DS));
+  const iP = W(iR - Math.round((2 * CAR_HL + 0.25 * v) / DS));
+  drillPlace(R, iR, v); drillPlace(player, iP, v);
+  camState.dirX = Math.sin(player.yaw); camState.dirZ = Math.cos(player.yaw); camState.y = player.y + 2.2;
+  Object.assign(drill, { cid, t: 0, slow: 0, endAl: along(player) + W(K.b + Math.round(120 / DS) - iP) * DS });
+  traceEvent(player, 'drill', cid + 1);
+  showMsg(`Dive practice ${drill.n + 1}: corner ${cid + 1}${drill.saved && drill.saved === drill.n ? ' (saved to Downloads)' : ''}`, 2.5);
+}
+function drillStep(dt) {
+  if (!drill.on) { // (first: just the player and one rival, no mistakes, no finish)
+    drill.on = true; drill.list = drillCorners(); LAPS = 999;
+    for (let k = 0; k < ERR_CHANCE.length; k++) ERR_CHANCE[k] = 0;
+    drill.rival = cars.find((c) => c.name === 'Mira' && !c.human) || cars.find((c) => !c.human);
+    for (const c of [...cars]) if (c !== player && c !== drill.rival) dropCar(c);
+    if (drill.rival) drillStart();
+    return;
+  }
+  if (!drill.rival) return;
+  drill.t += dt; drill.slow = Math.hypot(player.vx, player.vz) < 4 ? drill.slow + dt : 0;
+  if (along(player) >= drill.endAl || drill.slow > 3 || drill.t > 45) { // past the corner (or stopped, or lost): the next try
+    traceEvent(player, 'drillEnd', along(player) - along(drill.rival)); drill.n++;
+    if (drill.n % 5 === 0) { saveTrace(); drill.saved = drill.n; }
+    drillStart();
+  }
+}
 $('tracePause').addEventListener('click', saveTrace);
 
 /* ============================== main loop ============================== */
