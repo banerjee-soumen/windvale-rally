@@ -6223,7 +6223,8 @@ $('traceRes').addEventListener('click', saveTrace);
 /* ============================== dive practice: a test, with ?dive=on in the link ==============================
    For the player to show how they divebomb (December 2026), so the rivals' dive can be built from it. One rival, Mira, on the
    racing line and not defending; the player tucked in 0.25 s behind it, in its slipstream, on the straight before a corner they
-   must brake hard for. 120 m past the corner, the next try, at the next such corner. Each try is marked in the trace (drill:
+   must brake hard for. 120 m past the corner, the next try: five at each corner in turn (a new corner every try was too much of
+   a surprise, the player said), then the next such corner. Each try is marked in the trace (drill:
    its corner; drillEnd: how far ahead of the rival the player came out), and the trace saves itself to Downloads after every 5
    tries and on pausing. ?dive=1,5 picks the corners (by the game's numbers); otherwise each corner at the end of a straight */
 const drill = { on: false, n: 0, saved: 0, cid: -1, t: 0, slow: 0, endAl: 0, list: [], rival: null };
@@ -6250,7 +6251,7 @@ function drillPlace(c, idx, v) {
   c.prog = c.lap * N + idx;
 }
 function drillStart() {
-  const R = drill.rival, nC = CORNERS.length, cid = drill.list[drill.n % drill.list.length], K = CORNERS[cid], P = CORNERS[(cid - 1 + nC) % nC];
+  const R = drill.rival, nC = CORNERS.length, cid = drill.list[Math.floor(drill.n / 5) % drill.list.length], K = CORNERS[cid], P = CORNERS[(cid - 1 + nC) % nC];
   // the rival as far as 350 m before the corner (less where the straight is shorter), at the speed it would have there coming out
   // of the corner before (flat out, as the car accelerates); the player a car's length and 0.25 s behind it
   const back = Math.min(350, Math.max(60, W(K.a - P.b) * DS - 25)), iR = W(K.a - Math.round(back / DS)), L = limits(-1, R.skill);
@@ -6260,7 +6261,7 @@ function drillStart() {
   camState.dirX = Math.sin(player.yaw); camState.dirZ = Math.cos(player.yaw); camState.y = player.y + 2.2;
   Object.assign(drill, { cid, t: 0, slow: 0, endAl: along(player) + W(K.b + Math.round(120 / DS) - iP) * DS });
   traceEvent(player, 'drill', cid + 1);
-  showMsg(`Dive practice ${drill.n + 1}: corner ${cid + 1}${drill.saved && drill.saved === drill.n ? ' (saved to Downloads)' : ''}`, 2.5);
+  showMsg(`${drill.saved && drill.saved === drill.n ? 'Saved to Downloads. ' : ''}Corner ${cid + 1}: try ${(drill.n % 5) + 1} of 5`, 2.5);
 }
 function drillStep(dt) {
   if (!drill.on) { // (first: just the player and one rival, no mistakes, no finish)
