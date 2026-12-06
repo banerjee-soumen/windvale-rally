@@ -3225,7 +3225,7 @@ const ALL = SPECS.map((s, id) => {
     grounded: true, gPrev: 0, airT: 0, ax: 0, alat: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0, bounce: 0, bounceV: 0,
     up: new THREE.Vector3(0, 1, 0), idx: 0, prevIdx: 0, lat: 0, tdist: 0, onRoad: true, kerb: false, inWater: false, slipF: 0, slipR: 0,
     lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0,
-    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineId: 0, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, pushF: 0, avoidId: -1, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
+    dev: 0, hold: 0, gridHold: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacG0: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineId: 0, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, pushF: 0, chaseOf: null, chaseWas: false, avoidId: -1, atkTry: -1, defTry: -1, atkCool: 0, skill: s.skill, skillNow: s.skill, startDelay: 0, stuckT: 0, offT: 0, wrongT: 0, auto: false,
     skid: [null, null, null, null], hitCool: 0, draft: 0, gate: 0, gpx: 0, gpz: 0,
     dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, dmgShown: 0, // damage, from 0 (none) to 1 (wrecked)
     script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pitDur: 0, pitPlan: null, pits: 0, ghostT: 0, // tyre wear (0 new), fuel (1 full) and pit stops
@@ -3762,8 +3762,32 @@ function endPlan(c, kind, why = null, cool = 1.5) { if (kind) traceEvent(c, kind
 // faster, for the slipstream down the next straight.
 // Corner plans last until the corner's middle. Through the first corner of the race everyone races more calmly, so the field
 // doesn't tangle: more room to the car ahead, no dives or switchbacks, passes only when clearly quicker, and no defending
+// the chasing pack (the player's idea, December 2026): cars within 1 s of each other make a group; when the car just ahead of a
+// group has got away, more than 1.5 s clear, the group chases it (c.chaseOf: that car) until it is within 1 s again. Chasing,
+// the rivals in the group don't fight each other (no dives, moves beside into a corner, switchbacks, or defending against each
+// other; inside moves only past one that has slipped up), but a quicker one may still pass cleanly on a straight, so the
+// quickest leads the chase (with passes barred altogether, the slowest held the whole train up and the leader got further
+// away); they tuck into each other's slipstream, and all push by the gap to the car that got away. They still race the player
+const PACK = { t: -1, form: 1, away: 1.5 };
+function packs() {
+  if (PACK.t === raceT) return; PACK.t = raceT; // (once a frame)
+  const live = cars.filter((c) => !c.inPit && !c.finished).sort((a, b) => along(b) - along(a));
+  const gapT = (a, b) => (along(a) - along(b)) / Math.max(Math.hypot(b.vx, b.vz), 15); // (b behind a, in seconds at b's speed)
+  for (let k = 0; k < live.length; ) {
+    let j = k; while (j + 1 < live.length && gapT(live[j], live[j + 1]) <= PACK.form) j++; // (the group: live[k..j])
+    const q = k > 0 ? live[k - 1] : null, gq = q ? gapT(q, live[k]) : 0;
+    for (let i = k; i <= j; i++) {
+      const c = live[i]; c.chaseOf = q && (gq > PACK.away || c.chaseOf === q) ? q : null; // (once chasing, until the group closes up)
+      if (!!c.chaseOf !== c.chaseWas) { c.chaseWas = !!c.chaseOf; traceEvent(c, 'chase', c.chaseWas ? 1 : 0); }
+    }
+    k = j + 1;
+  }
+}
 function racecraft(c, vf, speed, sk, sy, cy, dt) {
+  packs();
   const me = along(c), calm = !BOLD && c.lap === 0 && me < CALM_END;
+  // (a rival in the same chasing pack, not the player; and one that has slipped up: a mistake, or damage)
+  const mate = (o) => !!o && !o.isPlayer && !!c.chaseOf && o.chaseOf === c.chaseOf, slipped = (o) => o.errT > 0 || o.errW > 0 || (o.dmg || 0) > 0.3;
   const cid = NEXT_C[c.idx], C = cid >= 0 ? CORNERS[cid] : null, toStart = C ? ((C.a - c.idx + N) % N) * DS : 1e9;
   // where it must start braking for the next corner at its speed now (or where the corner starts, if it needn't brake)
   const LIM = limits(-1, sk); let toBrake = Math.min(toStart, 400);
@@ -3823,7 +3847,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // how hard it pushes (0 to 1, see PUSH_MAX), by the time gap to the car ahead (and to the car behind), each measured as the
   // gap over its speed now
   const tA = ahead ? gapA / Math.max(vf, 15) : 99, tB = behind ? gapB / Math.max(vf, 15) : 99;
-  c.pushF = calm || c.isPlayer || c.pitGo ? 0 : Math.max(tA < 1 ? 1 : tA < 2 ? 2 / 3 : tA < 3 ? 1 / 3 : 0, tB < 1 ? 0.5 : 0);
+  const tE = c.chaseOf ? (along(c.chaseOf) - me) / Math.max(vf, 15) : 99; // (chasing: the gap to the car that got away)
+  c.pushF = calm || c.isPlayer || c.pitGo ? 0 : Math.max(tA < 1 ? 1 : tA < 2 ? 2 / 3 : tA < 3 ? 1 / 3 : 0, tB < 1 ? 0.5 : 0, tE < 3 ? 2 / 3 : tE < 6 ? 1 / 3 : 0);
   if (c.errRoll !== cid) {
     if (c.errC >= 0 && c.errC === c.errRoll) { // (just past the middle of the corner it was for)
       if (c.errType === 3) c.errT = 0.9 + 0.5 * rng();
@@ -3907,10 +3932,10 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       // before braking; or, right on its tail as the braking point nears, to dive down the inside. Out of a slipstream, only
       // from right on its tail (nose within 5 m of its tail), still closing: the speed it has in the tow carries it past (pulled
       // out from 9 m back, as it was, it lost the tow halfway, fell back, and never got alongside); much quicker, from further
-      const dv = vf - closing(o), drag = c.atkTry !== key && dv > (calm ? 2.5 : 1) && (g - 2 * CAR_HL < 5 || dv > 4) && (1.4 * vf * (g - CAR_HL)) / dv < toBrake;
+      const dv = vf - closing(o), friend = mate(o), drag = c.atkTry !== key && dv > (calm ? 2.5 : 1) && (g - 2 * CAR_HL < 5 || dv > 4) && (1.4 * vf * (g - CAR_HL)) / dv < toBrake;
       const soon = toBrake < vf * 2.2 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
-      const dive = c.diveTry !== key && !calm && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need;
-      const wide = c.diveTry !== key && !calm && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && roomBy(o, C.ins) < need && outsideOK(C, sk) && roomBy(o, -C.ins) >= need;
+      const dive = c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need;
+      const wide = c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && roomBy(o, C.ins) < need && outsideOK(C, sk) && roomBy(o, -C.ins) >= need;
       if (drag || dive || wide) {
         if (drag) c.atkTry = key; else c.diveTry = key;
         if ((BOLD || rng() < ATTACK_CHANCE[difficulty])) {
@@ -3921,14 +3946,14 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       }
     }
     // close behind going into a corner with its inside covered, where the outside doesn't work: the switchback
-    if ((c.tac === 0 || c.tac === 5) && !calm && o && C && g < 2 * CAR_HL + 12 && toBrake < vf * 2 && LIM[C.apex] < vf * 0.85 && c.swbTry !== cid && !outsideOK(C, sk) && roomBy(o, C.ins) < need) {
+    if ((c.tac === 0 || c.tac === 5) && !calm && o && !mate(o) && C && g < 2 * CAR_HL + 12 && toBrake < vf * 2 && LIM[C.apex] < vf * 0.85 && c.swbTry !== cid && !outsideOK(C, sk) && roomBy(o, C.ins) < need) {
       c.swbTry = cid;
       if ((BOLD || rng() < ATTACK_CHANCE[difficulty])) { c.tac = 4; c.tacC = cid; c.tacTgt = o; traceEvent(c, 'swb', o.id); }
     }
     // close behind on a straight with room to spare: tuck into its slipstream
     if (c.tac === 0 && TOW[difficulty] && o && straight && g < 55 && g > 2 * CAR_HL + 1 && toBrake > 40 && vf - closing(o) < 4) { c.tac = 5; c.tacTgt = o; }
   }
-  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 5) && C && behind && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
+  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 5) && C && behind && !mate(behind) && c.defTry !== cid && !IN_CORNER[c.idx] && gapB > 4.6 && gapB < 2 * CAR_HL + 12 && closing(behind) >= vf - 0.5) {
     // someone close behind (near enough to dive) and as quick or quicker, into a corner it must brake hard for: one move to cover
     // the inside, made on the straight before the braking starts, then held: only as far across as shuts the inside, and from
     // there it follows the defensive line (DRL) round the corner, back to the racing line on the way out
@@ -3941,7 +3966,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // mid-corner: close behind a car that has run wide, with the inside open and clearly quicker than it is going: up the inside
   // (between the turn-in and the apex, while that car is still slow; past the apex it is accelerating away and moving out)
   const CI = IN_CORNER[c.idx] ? CORNERS[IN_CORNER[c.idx] - 1] : null, cutKey = IN_CORNER[c.idx] * 8 + (ahead ? ahead.id : 0);
-  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 4 || c.tac === 5) && CI && ahead && gapA < 2 * CAR_HL + 6 && c.atkCool <= 0 && c.cutTry !== cutKey) {
+  if (!c.gridHold && !c.isPlayer && !calm && (c.tac === 0 || c.tac === 4 || c.tac === 5) && CI && ahead && (!mate(ahead) || slipped(ahead)) && gapA < 2 * CAR_HL + 6 && c.atkCool <= 0 && c.cutTry !== cutKey) {
     // (faster: it could go clearly quicker here than that car is going, but is not closing on it at over 4 m/s: no lunges)
     const o = ahead, ins = CI.ins, into = (c.idx - CI.a + N) % N, apex = (CI.apex - CI.a + N) % N;
     const faster = LIM[c.idx] > closing(o) + 1.5 && vf - closing(o) < 4, open = roomIn(o, ins) >= needIn + 0.2 && (RL[o.idx] - o.lat) * ins > 1; // (wide: over 1 m off the line, outwards)
@@ -4152,7 +4177,7 @@ function resetRace() {
     // past the grip limit, rivals push less hard in rain and snow, and on Wigeno's and Suzuka's tight corners (there it costs more than it gains)
     if (c.skill > 1) c.skill = 1 + (c.skill - 1) * (WET ? 0.5 : SNOWING ? 0.4 : 1) * (TRACK.garden || TRACK.eight ? GARDEN_PUSH : 1);
     c.skillNow = c.skill;
-    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineId: 0, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, pushF: 0, avoidId: -1, atkTry: -1, defTry: -1, atkCool: 0 });
+    Object.assign(c, { dmg: 0, dmgPull: 0, dmgCool: 0, dmgPeak: 0, misfire: 0, misfirePop: false, tac: 0, tacSide: 0, tacC: -1, tacT: 0, tacTgt: null, tacSw: 0, tacCov: 0, tacSlow: 0, tacDive: false, tacIns: false, swbTry: -1, diveTry: -1, cutTry: -1, rejoinT: 0, lineId: 0, errRoll: -1, errC: -1, errType: 0, errK: 1, errT: 0, errW: 0, errSide: 0, pushF: 0, chaseOf: null, chaseWas: false, avoidId: -1, atkTry: -1, defTry: -1, atkCool: 0 });
     c.assist = c.isPlayer ? assistOn : true;
     // played on a phone: the steering assist (with a gentler lift-off and an anti-spin helper, see playerTarget and stepCar)
     // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full). On a controller or keyboard,
@@ -6002,7 +6027,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), switch (value: the new side), dive (value: side), giveup (value: why: 1 the other car pulled away, 2 not gaining, ' +
       '3 not near enough at the braking point, 4 its side covered, 5 no overlap at the turn-in, 6 the inside closed, 7 not gaining mid-corner), done (passed), ' +
-      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit).',
+      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it).',
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
@@ -6092,7 +6117,7 @@ function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect =
 addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
-window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
+window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; },
   keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get RL_BAKED() { return RL_BAKED; }, TRACK_FP, LINE_L, LINE_R, NX, NZ, SURF, P, GEARS, FINAL, RPM_K, torque, CAR_HW, KERB_IN, HW, COB_: COB, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
