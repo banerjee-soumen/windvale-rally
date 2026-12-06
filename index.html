@@ -3838,11 +3838,14 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     }
     const keep = c.avoidId === o.id; // (already on its way round it: it keeps at it until it is past)
     if (lz > (keep ? -CAR_HL : 0) && lz < Math.max(30, vf * 1.5) && Math.abs(lx) < (keep ? 4.5 : 2.6) && crawl) slowInWay = o; // a crawling or slow car ahead: steer round it
-    // manners: leave a car's width of road to a car alongside, and look in the mirror: never move across onto a car
-    // that overlaps from just behind, on either side (and moving back to its line after a pass, nor onto one coming up fast
-    // from further back)
+    // manners: leave a car's width of road to a car alongside: one ahead, or one from behind once properly alongside, its nose
+    // past this car's middle (as the racing rule has it: before that, this car keeps its line and it is for the one behind to
+    // back off; yielding to any overlap at all, and to a car up to 7 m back a little to one side, a rival with another tucked
+    // in behind it couldn't turn into Spa's last chicane and went straight on, or was held off its line down Eau Rouge and
+    // braked to 77 km/h). Moving back to its line after a pass, it still looks in the mirror: not onto one coming up behind
     const elbow = BOLD ? 2.15 : 2.7; // (bold: just room for the two cars side by side, so they may rub)
-    if (Math.abs(lx) < elbow + 0.9 && (Math.abs(lz) < 4.6 || (lz > -7 - (c.rejoinT > 0 ? 2 * Math.max(0, ov - vf) : 0) && lz < 0 && Math.abs(lx) > 1.3))) { if (lx > 0) latMax = Math.min(latMax, o.lat - elbow); else latMin = Math.max(latMin, o.lat + elbow); }
+    const beside = lz > -CAR_HL && lz < 4.6, mirror = c.rejoinT > 0 && lz < 0 && lz > -7 - 2 * Math.max(0, ov - vf) && Math.abs(lx) > 1.3;
+    if (Math.abs(lx) < elbow + 0.9 && (beside || mirror)) { if (lx > 0) latMax = Math.min(latMax, o.lat - elbow); else latMin = Math.max(latMin, o.lat + elbow); }
   }
   // a mistake at the next corner? Rolled once, just past the last corner's middle (where a fluffed exit there starts)
   if (c.errW > 0) c.errW -= dt;
