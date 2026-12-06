@@ -4051,7 +4051,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       const dv = vf - closing(o), friend = mate(o), drag = may('drag') && c.atkTry !== key && dv > (calm ? 2.5 : 1) && (g - 2 * CAR_HL < 5 || dv > 4) && (1.4 * vf * (g - CAR_HL)) / dv < toBend && (!o.human || reach > g - CAR_HL + 1) && beats(c, vf, o, endS, limits(-1, skP), 2 * CAR_HL + 1);
       const soon = toBrake < vf * 2.2 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
       const skD = skP * (1 + ATTACK_BONUS[difficulty]), late = lateDiveAt(c, cid);
-      const dive = (may('dive') || (o.human && TRACK.tarmac && !TRACK.alpine)) && c.diveTry !== key // (a dive on a person wherever it beats them: on tarmac, not on gravel, where doomed dives doubled, nor on the Alps' walls) && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need && beats(c, vf, o, LINE_APEX[cid], late ? lateLim(skD) : limits(10, skD), 0); // (level with it by the apex)
+      // (a dive on a person wherever it beats them: on tarmac, not on gravel, where doomed dives doubled, nor on the Alps' walls)
+      const dive = (may('dive') || (o.human && TRACK.tarmac && !TRACK.alpine)) && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need && beats(c, vf, o, LINE_APEX[cid], late ? lateLim(skD) : limits(10, skD), 0); // (level with it by the apex)
       const wide = may('wide') && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && (fm || way === 'wide' || (roomBy(o, C.ins) < need && outsideOK(C, sk))) && roomBy(o, -C.ins) >= need; // (where the map names the outside, it goes round it whether or not the inside is open)
       if (drag || dive || wide) {
         if (drag) c.atkTry = key; else c.diveTry = key;
