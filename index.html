@@ -3338,13 +3338,18 @@ function stepCar(c, dt) {
     const fd = SURF.down * speed * speed; // downforce presses the tyres harder into the road at speed
     const Nf = Math.max(0.15 * P.m * G, (P.m * G * P.b - P.m * c.ax * P.h) / L) + fd * 0.45;
     const Nr = Math.max(0.15 * P.m * G, (P.m * G * P.a + P.m * c.ax * P.h) / L) + fd * 0.55;
-    const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * SURF.brake * P.m * G;
     const muF = mu * (1 - 0.22 * c.dmg), muR = mu * P.muR; // bent front suspension: up to 22% less grip for turning
+    const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * SURF.brake * P.m * G;
+    // a rival brakes the front wheels to the limit of their grip and no further (as a driver does by feel, or ABS): the same
+    // stopping power, without locking them, which wears the tyres and screeches (braking firmly, full pedal asks 40% past it).
+    // Only the front: held back with them, the rear brakes, set well short of their grip anyway, lost some of their part, and
+    // down the Alps more rivals hit the walls
+    const brakeFf = c.human ? brakeF : Math.min(brakeF, (0.85 * muF * Nf) / 0.75);
     // the brakes are set up like a race car's: most of the braking at the front, and the rear brakes held back to well short
     // of what the rear tyres can take, so they keep about 80% of their grip for cornering even braking hard. (With a third of
     // the braking at the back, the weight thrown forward left the rear tyres so little to hold with that braking with a
     // touch of steering spun the car)
-    const bF = Math.min(brakeF * 0.75, 0.85 * muF * Nf) * sgn * lowK;
+    const bF = Math.min(brakeFf * 0.75, 0.85 * muF * Nf) * sgn * lowK;
     const bR = Math.min(brakeF * 0.25, 0.6 * muR * Nr) * sgn * lowK;
     let Fxr;
     if (c.in.hb) Fxr = -sgn * 0.8 * muR * Nr * lowK;
@@ -3356,7 +3361,7 @@ function stepCar(c, dt) {
     // how much of the rear tyres' grip the power asks for, and of the front tyres' grip the brakes ask for: 1 is right at
     // the limit; above it the wheels would spin, or lock. (For the tyre wear, and the player's controller rumble)
     c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
-    c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeF * 0.75) / (0.85 * muF * Nf) : 0;
+    c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeFf * 0.75) / (0.85 * muF * Nf) : 0;
     const Fxf = -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
     const Df = Math.sqrt(Math.max(0, (muF * Nf) ** 2 - Fxf * Fxf));
@@ -4151,7 +4156,14 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
-const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
+// (firm braking, December 2026, at Spa and Vienna: a quarter-second look ahead, and the brake hard down at a small excess speed,
+// so a rival brakes as late and hard as its plan says, to the grip limit (see stepCar), as the player does. Elsewhere it looks
+// half a second ahead and gives a third of the pedal for each m/s too fast: rivals brake at 30-65% pedal, half as hard as the
+// car can and much sooner than the player. That looked hesitant at Spa and Vienna, where none could ever out-brake the player;
+// on the other tracks, where the racing already felt right, firm braking brought more knocks (Rally: 3 a race, from 0.4) and
+// fewer passes (Wigeno), so they keep the old way; a dive there brakes firmly too, as at Spa and Vienna)
+const FIRM_BRAKES = TRACK.id === 'ardenwood' || TRACK.id === 'kaiserstadt';
+const AIT = { look: FIRM_BRAKES ? 0.25 : 0.5, brk: FIRM_BRAKES ? 1.2 : 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -4226,10 +4238,7 @@ function aiTarget(c, dt) {
   // a mistake at the next corner (see racecraft): braking too early, from 120 m before it starts to bend until its middle
   const eC = c.errC >= 0 && c.errType === 2 ? CORNERS[c.errC] : null, eSpan = eC ? ((eC.apex - eC.a + N) % N) + 60 : 0;
   let vt = 1e9;
-  // (diving, it looks less far ahead, and below works the brake far harder: it brakes as late and hard as its plan says, full
-  // pedal, as the player does. Braking for the plan a half-second on, at a third of the pedal for each m/s too fast, rivals
-  // braked half as hard as the car can, and much sooner than the player: no dive could ever be late enough)
-  const hardDive = plan.dive && !TRACK.alpine; // (not on the Alps: braking that hard by the walls, more rivals hit them)
+  const hardDive = plan.dive && !TRACK.alpine; // (diving, it brakes firmly on any track but the Alps, where braking that hard by the walls hit them)
   for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * (hardDive ? 0.25 : AIT.look)) / DS)); k <= n; k += 2) {
     const i = W(c.idx + k); let v = LIM[i];
     if (plan.dive && c.lateDive && !IN_CORNER[i]) v = Math.max(v, lateLim(sk)[i]); // (a late dive: brakes for the corner no sooner than on the racing line, then takes the dive line's speeds in it)
@@ -4282,8 +4291,10 @@ const DIFF = [0.665, 0.745, 0.87, 0.97];
 const SKILL_SPREAD = 0.1;
 // (Re-set with the lines that ride the kerbs, December 2026: each track's lap kept as it was, the time now coming more from
 // the chicanes, except Spa, set to the player's newest best there, 103.7 s; Vienna's new line alone is 2 s quicker. Spa again
-// later that day, to the player's best of 102.9 s: a little slower than that, the rivals' every move on the player fell short)
-const TRACK_PACE = { windvale: 1.003, ardenwood: 1.035, kaiserstadt: 0.993, alpine: 0.976, wigeno: 1.008, suzuka: 0.992 }[TRACK.id] ?? 1;
+// later that day, to the player's best of 102.9 s: a little slower than that, the rivals' every move on the player fell short.
+// Then Spa and Vienna lowered 1.4% and 1.2% with firm braking to the grip limit (see AIT and stepCar), which made each lone rival
+// 0.2-0.8 s a lap quicker there: laps as before, and tyre wear as before)
+const TRACK_PACE = (+new URLSearchParams(location.search).get('tp') || 0) || ({ windvale: 1.003, ardenwood: 1.021, kaiserstadt: 0.981, alpine: 0.976, wigeno: 1.008, suzuka: 0.992 }[TRACK.id] ?? 1); // (?tp= sets it, for tests)
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
