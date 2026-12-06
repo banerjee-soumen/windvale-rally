@@ -6228,19 +6228,20 @@ $('traceRes').addEventListener('click', saveTrace);
    for a count of 3 (thrown straight in, the player couldn't control it), then off together. The racing line is shown. Each try
    is marked in the trace (drill: its corner; drillEnd: how far ahead of the rival the player came out), and the trace saves
    itself to Downloads once, when every try at every corner is done, with the game paused (saved after every 5, the browser's
-   download notice popped up while the player was driving). ?dive=1,5 picks the corners (by the game's numbers); otherwise each
-   corner at the end of a straight */
+   download notice popped up while the player was driving). One corner a track, the one at the end of its long straight (Spa:
+   Les Combes, after Kemmel; Vienna: the last corner); ?dive=1,5 picks others (by the game's numbers) */
 const drill = { on: false, done: false, n: 0, saved: 0, cid: -1, t: 0, slow: 0, endAl: 0, list: [], rival: null, hold: 0, shown: -1, iR: 0, iP: 0, v: 0 };
 function drillCorners() {
   const arg = QS.get('dive') || '', nC = CORNERS.length;
   if (/^[\d,\s]+$/.test(arg)) { const l = arg.split(',').map((x) => +x - 1).filter((x) => x >= 0 && x < nC); if (l.length) return l; }
+  const set = { ardenwood: [4], kaiserstadt: [17] }[TRACK.id]; if (set) return set; // (Spa: Les Combes; Vienna: the last corner)
   const LIM = limits(-1, 1), out = [];
   CORNERS.forEach((K, k) => {
     const P = CORNERS[(k - 1 + nC) % nC], run = W(K.a - P.b) * DS; let top = 0;
     for (let j = W(P.b); j !== K.a; j = W(j + 1)) top = Math.max(top, LIM[j]);
-    if (run >= 150 && LIM[K.apex] < 0.7 * top) out.push(k); // (a straight of 150 m or more into it, and a corner well slower than it)
+    if (run >= 150 && LIM[K.apex] < 0.7 * top) out.push({ k, run }); // (a straight of 150 m or more into it, and a corner well slower than it)
   });
-  return out.length ? out : [0];
+  return out.length ? [out.reduce((a, b) => (b.run > a.run ? b : a)).k] : [0]; // (the one after the longest straight)
 }
 // a car at point idx on the racing line, at speed v, pointing along the line, in the right gear, plan-free
 function drillPlace(c, idx, v) {
