@@ -3853,6 +3853,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // gap over its speed now
   const tA = ahead ? gapA / Math.max(vf, 15) : 99, tB = behind ? gapB / Math.max(vf, 15) : 99;
   const tE = c.chaseOf ? (along(c.chaseOf) - me) / Math.max(vf, 15) : 99; // (chasing: the gap to the car that got away)
+  c.hunt = matchOn && !mp && !c.isPlayer && ahead === player && tA < 1.5; // (Match: right behind the player, it hunts, see MATCH)
   c.pushF = calm || c.isPlayer || c.pitGo ? 0 : Math.max(tA < 1 ? 1 : tA < 2 ? 2 / 3 : tA < 3 ? 1 / 3 : 0, tB < 1 ? 0.5 : 0, tE < 3 ? 2 / 3 : tE < 6 ? 1 / 3 : 0);
   if (c.errRoll !== cid) {
     if (c.errC >= 0 && c.errC === c.errRoll) { // (just past the middle of the corner it was for)
@@ -4017,7 +4018,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // following the racing line (in a slipstream, a little off it, by dev): its shape is followed further ahead, where the car aims
   const free = !c.tac || c.tac === 4 || c.tac === 5 || c.isPlayer || (diving && diveRoom) || lineOut6, dev = c.tac === 5 || c.isPlayer ? wantLat - RL[c.idx] : 0;
   const defOnLine = c.tac === 2 && c.tacSide * DRL[c.idx] >= c.tacSide * c.defLat; // (defending, where the defensive line has come in past its spot: it follows that line's shape)
-  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !held && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, alongside: held && !squeezed && (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
+  return { wantLat, dev, onLine: (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay && !held && (c.tac !== 5 || !!T2), beside: c.tac === 1 || c.tac === 3 || c.tac === 5 || c.tac === 6, dive: (c.tac === 1 || (c.tac === 3 && c.tacDive)) && c.tacIns, def: c.tac === 2, pushF: c.pushF, hunt: c.hunt, alongside: held && !squeezed && (free || defOnLine) && !c.gridHold && !c.pitGo && !slowInWay, follow, squeezed, moveFast: wantLat <= latMin + 0.01 || wantLat >= latMax - 0.01 || !!slowInWay };
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
@@ -4086,7 +4087,7 @@ function aiTarget(c, dt) {
   // the line allow. Holding a place across the road (to pass, or kept off its line by another car), or well off the line (over 4 m; 2.5 m on the narrow mountain road), also no faster than the fixed lanes
   // allow, where it is and where it is heading (a dive and a defence have speed tables of their own). And the further off the line, the less it pushes: from 2.6 m off, nobody pushes past the grip limit on tarmac,
   // and on loose gravel, where a car swinging across the road slides wide easily, everyone keeps a little in hand
-  const sk = sk0 * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1) * (1 + (SNOWING ? 0.5 : 1) * PUSH_MAX[difficulty] * plan.pushF), LIM = limits(plan.dive ? 10 : plan.def ? 11 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
+  const sk = sk0 * (plan.hunt && !SNOWING ? 1.04 : 1) * ((c.tac === 1 || plan.dive) && !SNOWING ? 1 + ATTACK_BONUS[difficulty] : 1) * (1 + (SNOWING ? 0.5 : 1) * PUSH_MAX[difficulty] * plan.pushF), LIM = limits(plan.dive ? 10 : plan.def ? 11 : -1, sk), offNow = Math.abs(c.lat - RL[c.idx]), offAim = Math.abs(c.hold - RL[j]);
   const off = offNow > 0.6 || offAim > 0.6, lanes = plan.beside || plan.alongside || c.rejoinT > 0 ? false : !plan.onLine || offNow > (TRACK.alpine ? 2.5 : 4), skOff = (o) => lerp(sk, Math.min(sk, OFF_SKILL), clamp((o - 0.6) / 2, 0, 1)), skNow = skOff(offNow), skAim = skOff(offAim);
   const latNow = clamp(c.lat, -RL_LIM, RL_LIM), latAim = clamp(c.hold, -RL_LIM, RL_LIM);
   // (off the line, how far off it is measured where the car is now, and where it aims, and kept as that distance from the line
@@ -4217,26 +4218,34 @@ function completeLap(c) {
   }
 }
 // Match (single player, the player's idea, December 2026): one pace setting for the whole field (MATCH.k, on every rival's
-// skill), kept so that some rival stays within about a second of the player, ahead or behind. With the nearest rival more
-// than a second behind the player, and that gap not closing by a second a lap, the field's pace creeps up; more than a second
-// ahead, it creeps down: a 3 s gap is about 2% over a lap (half that was too slow: a quick player got 13 s clear before the
-// field matched). Within a second: no change. After the player goes off the road or nearly stops, it holds for 4 s, so the field
-// doesn't slow down for the player's mistakes. Within 6% either way of Elite, and a rival's own pace never over 1.03. Not in the first 20 s (the start sorts itself out),
-// and the pace at each lap's end is kept for the track's next race. It knows nothing about the player but the gaps
+// skill), kept so that a rival is always on the player's tail: a nuisance, not just near. With the nearest rival more than 0.4 s
+// behind the player (smoothed over 5 s), and that gap not closing by 2 s a lap, the field's pace goes up (0.4 s too far back,
+// about 1% a lap; 1 s, about 3%); it comes down only once the nearest rival is more than 1.5 s ahead. (Aiming for a rival within
+// a second, the field matched the player's pace and the player simply led all race; reacting at a third of this, it never
+// caught up.) After the player goes off the road or nearly stops, it holds for 4 s, so the field doesn't slow down for the
+// player's mistakes. From 8% under Elite to 10% over, and a rival's own pace never over 1.05. And the rival right behind the
+// player, within 1.5 s, hunts: 4% quicker on top (c.hunt). Not in the
+// first 20 s (the start sorts itself out), and the pace at each lap's end is kept for the track's next race. It knows nothing
+// about the player but the gaps
 const MATCH = { k: 1, hold: 0, gap: null, trend: 0, key: () => 'windvale.match.' + TRACK.id };
-function matchReset() { MATCH.k = clamp(+store.get(MATCH.key(), 1) || 1, 0.94, 1.06); MATCH.hold = 0; MATCH.gap = null; MATCH.trend = 0; }
+function matchReset() { MATCH.k = clamp(+store.get(MATCH.key(), 1) || 1, 0.92, 1.1); MATCH.hold = 0; MATCH.gap = null; MATCH.trend = 0; }
 function matchStep(dt) {
   if (!matchOn || mp || state !== 'race' || !player || player.finished || raceT < 20 || dt <= 0) return;
   const P = player, me = along(P), vP = Math.max(Math.hypot(P.vx, P.vz), 15);
   let ahead = 1e9, behind = 1e9;
   for (const c of cars) { if (c === P || c.inPit || c.finished) continue; const d = along(c) - me; if (d > 0) ahead = Math.min(ahead, d / vP); else behind = Math.min(behind, -d / Math.max(Math.hypot(c.vx, c.vz), 15)); }
-  const near = Math.min(ahead, behind);
-  if (MATCH.gap != null && near < 1e8) MATCH.trend += ((near - MATCH.gap) / dt - MATCH.trend) * Math.min(1, dt / 2); // (how fast that gap grows, smoothed over about 2 s)
-  MATCH.gap = near < 1e8 ? near : null;
+  if (Math.min(ahead, behind) > 1e8) return;
+  // (the nearest rival's gap, + behind the player, - ahead, smoothed over about 5 s: within a lap it swings with every corner;
+  // and how fast that smoothed gap grows, over about 10 s)
+  const g = behind <= ahead ? behind : -ahead, prev = MATCH.gap ?? g;
+  MATCH.gap = prev + (g - prev) * Math.min(1, dt / 5);
+  MATCH.trend += ((MATCH.gap - prev) / dt - MATCH.trend) * Math.min(1, dt / 10);
   if (!P.onRoad || Math.hypot(P.vx, P.vz) < 10) MATCH.hold = 4;
   if (MATCH.hold > 0) { MATCH.hold -= dt; return; }
-  if (near > 1e8 || near <= 1 || MATCH.trend < -0.01) return;
-  MATCH.k = clamp(MATCH.k + Math.min(near - 1, 6) * (behind <= ahead ? 1 : -1) * 6.6e-5 * dt, 0.94, 1.06);
+  // (a rival on the player's tail, within 0.4 s, or the field faster; slower only once the nearest rival is over 1.5 s ahead;
+  // no change while that is already coming right, by 2 s a lap)
+  const e = MATCH.gap > 0.4 ? Math.min(MATCH.gap - 0.4, 6) : MATCH.gap < -1.5 ? Math.max(MATCH.gap + 1.5, -6) : 0;
+  if ((e > 0 && MATCH.trend > -0.02) || (e < 0 && MATCH.trend < 0.02)) MATCH.k = clamp(MATCH.k + e * 3e-4 * dt, 0.92, 1.1);
 }
 function updateRace(dt) {
   const racing = state === 'race' || state === 'finished';
@@ -4275,7 +4284,7 @@ function updateRace(dt) {
     if ((!c.isPlayer || c.auto) && (c.stuckT > 2.5 || c.offT > 3.5)) respawnCar(c, c.idx - 3);
     // on Easy and Normal a rival far ahead of the leading person eases off, up to 4% (no catching up from behind: pushing is
     // by the gap to the car ahead, see PUSH_MAX)
-    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, 0, difficulty >= 2 ? 0 : 1) * 0.04) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.03); }
+    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, 0, difficulty >= 2 ? 0 : 1) * 0.04) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.05); }
   }
   if (racing) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
