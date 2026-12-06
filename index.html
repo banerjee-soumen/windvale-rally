@@ -102,6 +102,7 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 /* the rear-view mirror: the picture is drawn into the game's canvas underneath; this is its frame */
 #mirror{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);width:min(30vw,420px);aspect-ratio:3.6/1;border:2px solid var(--gold-soft);border-radius:10px;box-shadow:0 6px 18px rgba(8,18,24,.35);pointer-events:none}
 @media (max-width:640px){#mirror{top:calc(8px + var(--sat));width:34vw}}
+@media (max-width:420px){#rivalsSeg button{padding:6px 8px;font-size:13px}} /* (five choices on one line on a phone) */
 #minimap{display:block;width:150px;height:150px}
 #gauge{position:absolute;right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));width:150px;height:150px;border-radius:50%;display:grid;place-items:center}
 #gauge svg{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
@@ -405,11 +406,12 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         </div>
       </div>
       <div class="optrow"><span class="optlbl">Rivals</span>
-        <div class="seg pills" role="radiogroup" aria-label="How fast the rivals drive">
+        <div class="seg pills" id="rivalsSeg" role="radiogroup" aria-label="How fast the rivals drive">
           <button type="button" role="radio" id="d0" aria-checked="false">Easy</button>
           <button type="button" role="radio" id="d1" aria-checked="true">Normal</button>
           <button type="button" role="radio" id="d2" aria-checked="false">Hard</button>
           <button type="button" role="radio" id="d3" aria-checked="false">Elite</button>
+          <button type="button" role="radio" id="d4" aria-checked="false">Match</button>
         </div>
       </div>
       <div class="optrow"><span class="optlbl">Laps</span>
@@ -4127,7 +4129,7 @@ function aiTarget(c, dt) {
 let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder = [], resultsT = 0;
 let assistSteer = 3, assistPedal = 3, tiltOn = false; // a phone's assist levels, 0 (off) to 3 (full), and tilt steering
 const GARDEN_PUSH = 0.33; // how much of a rival's skill past 1.0 counts on Wigeno (and Suzuka)
-let difficulty = 1, assistOn = true, bestEver = store.get(BEST_KEY, null);
+let difficulty = 1, matchOn = false, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
 // how close to the limit the rivals drive, on Easy, Normal, Hard and Elite: the share of the grip-limit speed they take
@@ -4167,6 +4169,7 @@ function respawnCar(c, idx) {
   if (c.isPlayer) { camState.dirX = Math.sin(c.yaw); camState.dirZ = Math.cos(c.yaw); camState.y = c.y + 2.2; }
 }
 function resetRace() {
+  matchReset();
   cars.forEach((c, k) => {
     placeCar(c, -c.slot.back, c.slot.lane);
     Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
@@ -4195,6 +4198,7 @@ function completeLap(c) {
   const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0; c.lastLap = t; traceEvent(c, 'lap', t);
   if (t < c.bestLap) c.bestLap = t;
   c.lap++;
+  if (c.isPlayer && matchOn && !mp) { store.set(MATCH.key(), MATCH.k); traceEvent(c, 'match', MATCH.k); } // (Match: the field's pace so far, for the next race here)
   if (c.isPlayer && !c.auto && t > 20 && (bestEver == null || t < bestEver)) { bestEver = t; store.set(BEST_KEY, t); }
   if (raceFuel) { const used = c.fuelLap0 - c.fuel; if (used > 0.004) c.fuelPerLap = c.fuelPerLap ? c.fuelPerLap * 0.5 + used * 0.5 : used; c.fuelLap0 = c.fuel; }
   if (raceWear) { const worn = c.tyre - c.tyreLap0; if (worn > 0.004) c.tyrePerLap = c.tyrePerLap ? c.tyrePerLap * 0.5 + worn * 0.5 : worn; c.tyreLap0 = c.tyre; }
@@ -4209,8 +4213,31 @@ function completeLap(c) {
     }
   }
 }
+// Match (single player, the player's idea, December 2026): one pace setting for the whole field (MATCH.k, on every rival's
+// skill), kept so that some rival stays within about a second of the player, ahead or behind. With the nearest rival more
+// than a second behind the player, and that gap not closing by a second a lap, the field's pace creeps up; more than a second
+// ahead, it creeps down: a 3 s gap is about 2% over a lap (half that was too slow: a quick player got 13 s clear before the
+// field matched). Within a second: no change. After the player goes off the road or nearly stops, it holds for 4 s, so the field
+// doesn't slow down for the player's mistakes. Within 6% either way of Elite, and a rival's own pace never over 1.03. Not in the first 20 s (the start sorts itself out),
+// and the pace at each lap's end is kept for the track's next race. It knows nothing about the player but the gaps
+const MATCH = { k: 1, hold: 0, gap: null, trend: 0, key: () => 'windvale.match.' + TRACK.id };
+function matchReset() { MATCH.k = clamp(+store.get(MATCH.key(), 1) || 1, 0.94, 1.06); MATCH.hold = 0; MATCH.gap = null; MATCH.trend = 0; }
+function matchStep(dt) {
+  if (!matchOn || mp || state !== 'race' || !player || player.finished || raceT < 20 || dt <= 0) return;
+  const P = player, me = along(P), vP = Math.max(Math.hypot(P.vx, P.vz), 15);
+  let ahead = 1e9, behind = 1e9;
+  for (const c of cars) { if (c === P || c.inPit || c.finished) continue; const d = along(c) - me; if (d > 0) ahead = Math.min(ahead, d / vP); else behind = Math.min(behind, -d / Math.max(Math.hypot(c.vx, c.vz), 15)); }
+  const near = Math.min(ahead, behind);
+  if (MATCH.gap != null && near < 1e8) MATCH.trend += ((near - MATCH.gap) / dt - MATCH.trend) * Math.min(1, dt / 2); // (how fast that gap grows, smoothed over about 2 s)
+  MATCH.gap = near < 1e8 ? near : null;
+  if (!P.onRoad || Math.hypot(P.vx, P.vz) < 10) MATCH.hold = 4;
+  if (MATCH.hold > 0) { MATCH.hold -= dt; return; }
+  if (near > 1e8 || near <= 1 || MATCH.trend < -0.01) return;
+  MATCH.k = clamp(MATCH.k + Math.min(near - 1, 6) * (behind <= ahead ? 1 : -1) * 6.6e-5 * dt, 0.94, 1.06);
+}
 function updateRace(dt) {
   const racing = state === 'race' || state === 'finished';
+  matchStep(dt);
   let lead = -1e18; for (const c of cars) if (c.human && c.score > lead) lead = c.score;
   for (const c of cars) {
     if (c.remote) {
@@ -4245,7 +4272,7 @@ function updateRace(dt) {
     if ((!c.isPlayer || c.auto) && (c.stuckT > 2.5 || c.offT > 3.5)) respawnCar(c, c.idx - 3);
     // on Easy and Normal a rival far ahead of the leading person eases off, up to 4% (no catching up from behind: pushing is
     // by the gap to the car ahead, see PUSH_MAX)
-    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, 0, difficulty >= 2 ? 0 : 1) * 0.04) * Math.sqrt(tyreGrip(c)); }
+    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, 0, difficulty >= 2 ? 0 : 1) * 0.04) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.03); }
   }
   if (racing) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
@@ -4890,8 +4917,9 @@ document.addEventListener('pointerdown', () => { if (coarse && tiltOn && !tilt.o
 /* ============================== screens ============================== */
 let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
-function setDifficulty(d) { difficulty = d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
-[0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
+// (4: Match, single player: Elite's racing, with the whole field's pace kept near the player's, see MATCH)
+function setDifficulty(d) { matchOn = d === 4; difficulty = matchOn ? 3 : d; for (let k = 0; k < 5; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
+[0, 1, 2, 3, 4].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
 // the phone's two assist sliders, each 0 (off) to 3 (full). Settings saved before the sliders (one choice of four) carry over
 const LEVELS = ['Off', 'Low', 'Medium', 'Full'], OLD_PA = { full: [3, 3], steer: [3, 0], pedals: [0, 3], off: [0, 0] };
 function showLevel(id, v) { const el = $(id); el.value = v; el.style.setProperty('--p', `${(v / 3) * 100}%`); el.setAttribute('aria-valuetext', LEVELS[v]); setText(id + 'V', LEVELS[v]); }
@@ -4905,7 +4933,7 @@ document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e
   e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
 }));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, assist: assistOn, damage: damageOn, line: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, match: matchOn, assist: assistOn, damage: damageOn, line: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -4918,7 +4946,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); if (TRACE_ON) playerOnPole(); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -6027,7 +6055,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), switch (value: the new side), dive (value: side), giveup (value: why: 1 the other car pulled away, 2 not gaining, ' +
       '3 not near enough at the braking point, 4 its side covered, 5 no overlap at the turn-in, 6 the inside closed, 7 not gaining mid-corner), done (passed), ' +
-      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it).',
+      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (on the player, each lap, with Match: the pace of the whole field, 1 as Elite).',
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
@@ -6124,7 +6152,7 @@ window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, get cars() { return
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
   try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
