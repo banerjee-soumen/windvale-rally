@@ -5116,7 +5116,7 @@ function togglePause(forceOn) {
     const p = $('pause'); if (p.hidden) setPauseText(true); p.hidden = !p.hidden; return;
   }
   if (state === 'paused' && !forceOn) { state = pausedFrom; $('pause').hidden = true; SFX.ctx?.resume(); keys.clear(); return; }
-  if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); if (DRILL && drill.n > drill.saved) { saveTrace(); drill.saved = drill.n; } } // (dive practice: the tries so far, to Downloads)
+  if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); }
 }
 // each track card shows your best lap there in the weather picked
 function updateMenuBest() { cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather), null); e.querySelector('.tbest').textContent = t != null ? `Your best lap: ${fmt(t)}` : 'No best lap yet'; }); }
@@ -6225,10 +6225,12 @@ $('traceRes').addEventListener('click', saveTrace);
    racing line and not defending; the player tucked in 0.25 s behind it, in its slipstream, on the straight before a corner they
    must brake hard for. 120 m past the corner, the next try: five at each corner in turn (a new corner every try was too much of
    a surprise, the player said), then the next such corner. Each try starts with both cars held where they start, at speed,
-   for a count of 3 (thrown straight in, the player couldn't control it), then off together. Each try is marked in the trace (drill:
-   its corner; drillEnd: how far ahead of the rival the player came out), and the trace saves itself to Downloads after every 5
-   tries and on pausing. ?dive=1,5 picks the corners (by the game's numbers); otherwise each corner at the end of a straight */
-const drill = { on: false, n: 0, saved: 0, cid: -1, t: 0, slow: 0, endAl: 0, list: [], rival: null, hold: 0, shown: -1, iR: 0, iP: 0, v: 0 };
+   for a count of 3 (thrown straight in, the player couldn't control it), then off together. The racing line is shown. Each try
+   is marked in the trace (drill: its corner; drillEnd: how far ahead of the rival the player came out), and the trace saves
+   itself to Downloads once, when every try at every corner is done, with the game paused (saved after every 5, the browser's
+   download notice popped up while the player was driving). ?dive=1,5 picks the corners (by the game's numbers); otherwise each
+   corner at the end of a straight */
+const drill = { on: false, done: false, n: 0, saved: 0, cid: -1, t: 0, slow: 0, endAl: 0, list: [], rival: null, hold: 0, shown: -1, iR: 0, iP: 0, v: 0 };
 function drillCorners() {
   const arg = QS.get('dive') || '', nC = CORNERS.length;
   if (/^[\d,\s]+$/.test(arg)) { const l = arg.split(',').map((x) => +x - 1).filter((x) => x >= 0 && x < nC); if (l.length) return l; }
@@ -6265,14 +6267,14 @@ function drillStart() {
 }
 function drillStep(dt) {
   if (!drill.on) { // (first: just the player and one rival, no mistakes, no finish)
-    drill.on = true; drill.list = drillCorners(); LAPS = 999;
+    drill.on = true; drill.list = drillCorners(); LAPS = 999; lineOn = true; // (the racing line shown, not saved as a setting)
     for (let k = 0; k < ERR_CHANCE.length; k++) ERR_CHANCE[k] = 0;
     drill.rival = cars.find((c) => c.name === 'Mira' && !c.human) || cars.find((c) => !c.human);
     for (const c of [...cars]) if (c !== player && c !== drill.rival) dropCar(c);
     if (drill.rival) drillStart();
     return;
   }
-  if (!drill.rival) return;
+  if (!drill.rival || drill.done) return;
   if (drill.hold > 0) { // (the count before each try: both cars held where they start, at speed; the corner and try, then 3, 2, 1, go)
     drill.hold -= dt;
     drillPlace(drill.rival, drill.iR, drill.v); drillPlace(player, drill.iP, drill.v);
@@ -6280,7 +6282,7 @@ function drillStep(dt) {
     const n = drill.hold > 3.6 ? 4 : Math.ceil(drill.hold - 0.6);
     if (n !== drill.shown) {
       drill.shown = n;
-      if (n === 4) showMsg(`${drill.saved && drill.saved === drill.n ? 'Saved to Downloads. ' : ''}Corner ${drill.cid + 1}: try ${(drill.n % 5) + 1} of 5`, 1.2);
+      if (n === 4) showMsg(`Corner ${drill.cid + 1}: try ${(drill.n % 5) + 1} of 5`, 1.2);
       else if (n >= 1) { showMsg(String(n), 0.8, 'huge'); SFX.beep(440, 0.16); }
     }
     if (drill.hold <= 0.6) { drill.hold = 0; drill.t = 0; showMsg('Go!', 0.9, 'huge'); SFX.beep(880, 0.4); traceEvent(player, 'drillGo', drill.cid + 1); }
@@ -6289,7 +6291,7 @@ function drillStep(dt) {
   drill.t += dt; drill.slow = Math.hypot(player.vx, player.vz) < 4 ? drill.slow + dt : 0;
   if (along(player) >= drill.endAl || drill.slow > 3 || drill.t > 45) { // past the corner (or stopped, or lost): the next try
     traceEvent(player, 'drillEnd', along(player) - along(drill.rival)); drill.n++;
-    if (drill.n % 5 === 0) { saveTrace(); drill.saved = drill.n; }
+    if (drill.n >= 5 * drill.list.length) { drill.done = true; togglePause(true); saveTrace(); drill.saved = drill.n; showMsg(`All ${drill.n} tries done: saved to Downloads`, 6); return; } // (all done: paused first, then saved)
     drillStart();
   }
 }
