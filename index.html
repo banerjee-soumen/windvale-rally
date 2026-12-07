@@ -1441,8 +1441,28 @@ function heightAt(x, z, lvl) {
   const gx = clamp((x + HALF) / GRID, 0, GN - 1.001), gz = clamp((z + HALF) / GRID, 0, GN - 1.001);
   const ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, k = iz * GN + ix;
   const h00 = H[k], h10 = H[k + 1], h01 = H[k + GN], h11 = H[k + GN + 1];
-  if (fx + fz < 1) return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
-  return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  const g = fx + fz < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  if (ROAD_EXACT) { const r = roadSurfaceY(x, z, lvl, g); if (r !== null) return r; }
+  return g;
+}
+// Pinewood: the road's own surface, worked out exactly rather than read off the ground's 3 m grid (whose triangles, where
+// they reached past the edge of the banked road onto the ground beside it, left ripples up to 40 cm along both edges): the
+// middle's height, eased along between its points, plus the banking times the distance across, out to a metre past the edge.
+// From 1.5 to 3 m past the edge it blends into the ground (g); further out, null (the ground alone). lvl: for a car, its point
+// on the track (by the crossing, the road it is on); without it, by the crossing, null (both roads are near)
+let ROAD_EXACT = false; // (switched on once the bridge is placed: finding its span, the ground under the upper road is wanted, not the road)
+function roadSurfaceY(x, z, lvl, g) {
+  let base = lvl;
+  if (base == null || base < 0) { const k = gridK(x, z); if (XZONE && XZONE[k]) return null; base = TIDX[k]; if (base < 0) return null; }
+  let a = base, u = 0, bd = 1e18;
+  for (let j = -4; j <= 4; j++) {
+    const i = W(base + j), b = W(i + 1), ex = TX[b] - TX[i], ez = TZ[b] - TZ[i], t = clamp(((x - TX[i]) * ex + (z - TZ[i]) * ez) / (ex * ex + ez * ez), 0, 1);
+    const d = (TX[i] + ex * t - x) ** 2 + (TZ[i] + ez * t - z) ** 2; if (d < bd) { bd = d; a = i; u = t; }
+  }
+  const b = W(a + 1), lat = (x - lerp(TX[a], TX[b], u)) * lerp(NX[a], NX[b], u) + (z - lerp(TZ[a], TZ[b], u)) * lerp(NZ[a], NZ[b], u), al = Math.abs(lat);
+  if (al > HW + 3) return null;
+  const y = lerp(TY[a], TY[b], u) + lerp(BANK_S[a], BANK_S[b], u) * clamp(lat, -(HW + 1), HW + 1);
+  return al <= HW + 1.5 ? y : lerp(y, g, smooth(HW + 1.5, HW + 3, al));
 }
 let GX = 0, GZ = 0;
 function gradAt(x, z, lvl) { GX = (heightAt(x + 1.2, z, lvl) - heightAt(x - 1.2, z, lvl)) / 2.4; GZ = (heightAt(x, z + 1.2, lvl) - heightAt(x, z - 1.2, lvl)) / 2.4; }
@@ -1505,6 +1525,15 @@ if (TRACK.cross) { // (Suzuka and Pinewood)
   // by the crossing, both roads are near: there a car's place on the track is found along the road it was on a moment ago
   XZONE = new Uint8Array(GN * GN);
   for (let iz = 0, k = 0; iz < GN; iz++) for (let ix = 0; ix < GN; ix++, k++) if (Math.hypot(ix * GRID - HALF - XING.x, iz * GRID - HALF - XING.z) < 46) XZONE[k] = 1;
+}
+// Pinewood: the ground under and beside the road kept just below the road's own surface, out to 2.5 m past its edge, so none
+// of it shows through the tarmac or its verge (the meadow beside the inside of the loops is higher than the road's edge)
+if (TRACK.banked) {
+  for (let k = 0; k < H.length; k++) {
+    if (TIDX[k] < 0 || DIST[k] > HW + 2.5 || (XZONE && XZONE[k])) continue;
+    const r = roadSurfaceY((k % GN) * GRID - HALF, Math.floor(k / GN) * GRID - HALF, TIDX[k], H[k]); if (r !== null) H[k] = Math.min(H[k], r - 0.06);
+  }
+  ROAD_EXACT = true;
 }
 // the pass: stone walls wherever the ground beside the road drops away (and both sides along the gallery, the dam and the
 // bridge); snow on the verges near the top
@@ -1800,7 +1829,7 @@ const SNOW_C = new THREE.Color(0xf2f5f7), snowy = (c, k = 0.5) => (SNOWING ? c.c
     const v = (TRACK.tarmac ? 0.03 : 0.06) * fbm(i * 0.05, 3.3, 2);
     for (let j = 0; j < M; j++) {
       const x = TX[i] + NX[i] * OFFS[j], z = TZ[i] + NZ[i] * OFFS[j], k = (i * M + j) * 3;
-      pos[k] = x; pos[k + 1] = heightAt(x, z, i) + (j === 0 || j === M - 1 ? 0.03 : 0.09) * (TRACK.banked ? 2.5 : 1); pos[k + 2] = z; // (on the steep banking, a little higher, so no ground shows through)
+      pos[k] = x; pos[k + 1] = heightAt(x, z, i) + (j === 0 || j === M - 1 ? 0.03 : 0.09); pos[k + 2] = z;
       t.copy(RC[j]); if ((j === 0 && WALL[i] & 2) || (j === M - 1 && WALL[i] & 1)) t.setHex(0xa39b8a); // a stone gutter along walls
       t.offsetHSL(0, 0, v);
       if (WET) t.multiplyScalar(0.7); // a wet road is dark
