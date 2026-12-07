@@ -3816,8 +3816,11 @@ function beats(c, vf, o, e, V, lead) {
   const S = o.pspd; if (!S) return true;
   let v = Math.max(vf, 5), tc = 0, to = 0, n = 0;
   for (let i = c.idx; i !== e && n < 400; i = W(i + 1), n++) { v = Math.min(V[W(i + 1)], Math.sqrt(Math.max(1, v * v + 2 * (ACC[Math.min(160, Math.round(v * 2))] - G * GRADE[i]) * DS))); tc += DS / Math.max(v, 5); }
-  let miss = 0, last = Math.hypot(o.vx, o.vz);
-  for (let i = o.idx, k = 0; i !== e && k < 400; i = W(i + 1), k++) { const s = S[i]; if (Number.isNaN(s)) miss++; else last = s; to += DS / Math.max(last, 5); }
+  // (o's laps so far, scaled by how fast o is going now against them: a player braking early to invite a dive is slower than
+  // their laps say, and judged by those alone, no rival saw it)
+  const vo = Math.hypot(o.vx, o.vz), r = Number.isNaN(S[o.idx]) ? 1 : clamp(vo / Math.max(S[o.idx], 5), 0.5, 1.1);
+  let miss = 0, last = vo;
+  for (let i = o.idx, k = 0; i !== e && k < 400; i = W(i + 1), k++) { const s = S[i]; if (Number.isNaN(s)) miss++; else last = s * r; to += DS / Math.max(last, 5); }
   if (miss > 10) return true; // (not enough of o's laps there yet)
   return tc + lead / Math.max(v, 10) < to;
 }
@@ -4055,9 +4058,15 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       const skP = sk * (1 + PUSH_MAX[difficulty] * c.pushF), endS = W(c.idx + Math.round(toBend / DS));
       const dv = vf - closing(o), friend = mate(o), drag = may('drag') && c.atkTry !== key && dv > (calm ? 2.5 : 1) && (g - 2 * CAR_HL < 5 || dv > 4) && (1.4 * vf * (g - CAR_HL)) / dv < toBend && (!o.human || reach > g - CAR_HL + 1) && beats(c, vf, o, endS, limits(-1, skP), 2 * CAR_HL + 1);
       const soon = toBrake < vf * 2.2 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
-      const skD = skP * (1 + ATTACK_BONUS[difficulty]), late = lateDiveAt(c, cid);
+      const skD = skP * (1 + ATTACK_BONUS[difficulty]), late = lateDiveAt(c, cid) || o.human; // (on a person, always the late dive: it brakes as late as the racing line)
       // (a dive on a person wherever it beats them: on tarmac, not on gravel, where doomed dives doubled, nor on the Alps' walls)
-      const dive = (may('dive') || (o.human && TRACK.tarmac && !TRACK.alpine)) && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need && beats(c, vf, o, LINE_APEX[cid], late ? lateLim(skD) : limits(10, skD), 0); // (level with it by the apex)
+      // (a divebomb on a person: level with them by the turn-in is enough, where the inside is the diver's, as the racing rule has
+      // it; or, right on their tail with the inside open, it lunges anyway, half the time. Judged by reaching the apex level, it
+      // never went: the player, braking at the grip limit, set up a dive at La Source and Les Combes, and no rival took it)
+      if (c.bombKey !== key) { c.bombKey = key; c.bombOK = rng() < 0.5; }
+      const lunge = o.human && c.bombOK && g < 2 * CAR_HL + 4 && dv > -0.5 && roomAhead(o, C.ins, 1.5) >= need;
+      const reachDive = beats(c, vf, o, o.human ? C.a : LINE_APEX[cid], late ? lateLim(skD) : limits(10, skD), o.human ? -CAR_HL : 0);
+      const dive = (may('dive') || (o.human && TRACK.tarmac && !TRACK.alpine)) && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need && (reachDive || lunge);
       const wide = may('wide') && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && (fm || way === 'wide' || (roomBy(o, C.ins) < need && outsideOK(C, sk))) && roomBy(o, -C.ins) >= need; // (where the map names the outside, it goes round it whether or not the inside is open)
       if (drag || dive || wide) {
         if (drag) c.atkTry = key; else c.diveTry = key;
@@ -4065,7 +4074,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
           // the side it isn't covering, the inside of the next corner first
           const tA = drag ? clamp((1.2 * (g + CAR_HL + 1)) / Math.max(dv, 0.5), 2, 6) : 2; // (about how long until it is past)
           const s = wide && !drag && !dive ? -C.ins : roomAhead(o, C.ins, tA) >= need ? C.ins : roomAhead(o, -C.ins, tA) >= need ? -C.ins : 0;
-          if (s && laneClear(drag ? o.lat + s * (2 * CAR_HW + 0.8) : s === C.ins ? DVL[c.idx] : s * RL_LIM * 0.9)) { c.lateDive = !drag && lateDiveAt(c, cid); c.tac = 3; c.tacSide = s; c.tacDive = !drag; c.tacIns = s === C.ins; c.tacTgt = o; c.tacT = 0; c.tacSw = 0; c.tacCov = 0; c.tacSlow = 0; c.tacG0 = g; c.tacC = cid; traceEvent(c, 'pull', s); }
+          if (s && laneClear(drag ? o.lat + s * (2 * CAR_HW + 0.8) : s === C.ins ? DVL[c.idx] : s * RL_LIM * 0.9)) { c.lateDive = !drag && (lateDiveAt(c, cid) || o.human); c.tac = 3; c.tacSide = s; c.tacDive = !drag; c.tacIns = s === C.ins; c.tacTgt = o; c.tacT = 0; c.tacSw = 0; c.tacCov = 0; c.tacSlow = 0; c.tacG0 = g; c.tacC = cid; traceEvent(c, 'pull', s); }
         }
       }
     }
@@ -4163,7 +4172,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
 // on the other tracks, where the racing already felt right, firm braking brought more knocks (Rally: 3 a race, from 0.4) and
 // fewer passes (Wigeno), so they keep the old way; a dive there brakes firmly too, as at Spa and Vienna)
 const FIRM_BRAKES = TRACK.id === 'ardenwood' || TRACK.id === 'kaiserstadt';
-const AIT = { look: FIRM_BRAKES ? 0.25 : 0.5, brk: FIRM_BRAKES ? 1.2 : 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -4238,8 +4247,11 @@ function aiTarget(c, dt) {
   // a mistake at the next corner (see racecraft): braking too early, from 120 m before it starts to bend until its middle
   const eC = c.errC >= 0 && c.errType === 2 ? CORNERS[c.errC] : null, eSpan = eC ? ((eC.apex - eC.a + N) % N) + 60 : 0;
   let vt = 1e9;
-  const hardDive = plan.dive && !TRACK.alpine; // (diving, it brakes firmly on any track but the Alps, where braking that hard by the walls hit them)
-  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * (hardDive ? 0.25 : AIT.look)) / DS)); k <= n; k += 2) {
+  // (firm braking, at Spa and Vienna and in a dive on any track but the Alps, where braking that hard by the walls hit them:
+  // only before the corner, braking in a straight line; turning in, it eases off as before. Braking full on to the apex, a
+  // rival following the player into Spa's Les Combes slid wide, braked again, and came out at 64 km/h against the player's 115)
+  const firm = (FIRM_BRAKES || (plan.dive && !TRACK.alpine)) && !IN_CORNER[c.idx];
+  for (let k = 0, n = Math.max(1, Math.round((Math.abs(vf) * (firm ? 0.25 : 0.5)) / DS)); k <= n; k += 2) {
     const i = W(c.idx + k); let v = LIM[i];
     if (plan.dive && c.lateDive && !IN_CORNER[i]) v = Math.max(v, lateLim(sk)[i]); // (a late dive: brakes for the corner no sooner than on the racing line, then takes the dive line's speeds in it)
     if (eC && NEXT_C[i] === c.errC && (eC.apex - i + N) % N < eSpan) v *= c.errK;
@@ -4252,7 +4264,7 @@ function aiTarget(c, dt) {
   if (plan.squeezed) vt *= 0.95; // no room alongside: lift and drop back
   if (!c.onRoad) vt = Math.min(vt, 24); // (off the road: no faster than 86 km/h, but see below)
   const err = vt - vf;
-  c.in.thr = clamp(err * 0.35, 0, 1); c.in.brk = clamp(-err * (hardDive ? 1.2 : AIT.brk), 0, 1); c.in.hb = false;
+  c.in.thr = clamp(err * 0.35, 0, 1); c.in.brk = clamp(-err * (firm ? 1.2 : 0.3), 0, 1); c.in.hb = false;
   // on the grass, ease off and steer back rather than brake hard: there is little grip there, and braking hard at 106 km/h
   // with two wheels off pushed a rival 4 m off the road (and on grass, hard braking hardly slows the car anyway)
   if (!c.onRoad && vf > 8) c.in.brk = Math.min(c.in.brk, 0.25);
@@ -4294,7 +4306,7 @@ const SKILL_SPREAD = 0.1;
 // later that day, to the player's best of 102.9 s: a little slower than that, the rivals' every move on the player fell short.
 // Then Spa and Vienna lowered 1.4% and 1.2% with firm braking to the grip limit (see AIT and stepCar), which made each lone rival
 // 0.2-0.8 s a lap quicker there: laps as before, and tyre wear as before)
-const TRACK_PACE = (+new URLSearchParams(location.search).get('tp') || 0) || ({ windvale: 1.003, ardenwood: 1.021, kaiserstadt: 0.981, alpine: 0.976, wigeno: 1.008, suzuka: 0.992 }[TRACK.id] ?? 1); // (?tp= sets it, for tests)
+const TRACK_PACE = (+new URLSearchParams(location.search).get('tp') || 0) || ({ windvale: 1.003, ardenwood: 1.024, kaiserstadt: 0.981, alpine: 0.976, wigeno: 1.008, suzuka: 0.992 }[TRACK.id] ?? 1); // (?tp= sets it, for tests)
 function placeCar(c, idx, lane) {
   const i = W(idx);
   c.x = TX[i] + NX[i] * lane; c.z = TZ[i] + NZ[i] * lane; c.yaw = Math.atan2(FX[i], FZ[i]);
