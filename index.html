@@ -4708,7 +4708,7 @@ const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.4, 0.5, 0
 // for the two cars, so they may rub; and the car they attack counts in their way only when truly in their path. Kept: dropping
 // back into the slipstream when not gaining on a straight (out of the tow it only fell further back), not driving into the back
 // of a car in their path, the mirror before moving across, and backing out when the inside closes
-const BOLD = new URLSearchParams(location.search).get('bold') === 'on';
+const BOLD = new URLSearchParams(location.search).get('bold') !== 'off'; // (bold is the default since 7 Dec 2026, when the player asked for nosier, pushier rivals; &bold=off in the link brings back the careful ones)
 const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true, true, true];
 // how far back (m, from its nose to the other car's tail) a rival may be to look for a pass on a straight, and how near it
 // must be by the braking point to go on with a dive (it brakes later, and gains under braking; from further back the other
@@ -4949,7 +4949,7 @@ function packs() {
 }
 function racecraft(c, vf, speed, sk, sy, cy, dt) {
   packs();
-  const me = along(c), calm = !BOLD && c.lap === 0 && me < CALM_END;
+  const me = along(c), calm = c.lap === 0 && me < CALM_END; // (the calm first lap stays, bold or not)
   // (a rival in the same chasing pack, not the player; and one that has slipped up: a mistake, or damage)
   const mate = (o) => !!o && !o.isPlayer && !!c.chaseOf && o.chaseOf === c.chaseOf, slipped = (o) => o.errT > 0 || o.errW > 0 || (o.dmg || 0) > 0.3;
   const cid = NEXT_C[c.idx], C = cid >= 0 ? CORNERS[cid] : null, toStart = C ? ((C.a - c.idx + N) % N) * DS : 1e9;
@@ -5084,7 +5084,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     c.tacT += dt;
     if (gT < -(2 * CAR_HL + 1)) endPlan(c, 'done'); // clear past: back to the racing line
     else if (gT > c.tacG0 + 6 || gT > Math.max(22, c.tacG0 + 2)) endPlan(c, 'giveup', 1); // it is pulling away
-    else if ((c.tacSlow = !c.tacDive && c.tacT > 0.6 && vf - closing(T) < 0.3 && gT > 2 * CAR_HL && toBrake > vf * 1.6 ? (c.tacSlow || 0) + dt : 0) > (c.tacSling ? 2.5 : 1)) endPlan(c, 'giveup', 2, 0.3); // not gaining (after its first 0.6 s out, while the speed builds): back into its slipstream
+    else if ((c.tacSlow = !c.tacDive && c.tacT > 0.6 && vf - closing(T) < 0.3 && gT > 2 * CAR_HL && toBrake > vf * 1.6 ? (c.tacSlow || 0) + dt : 0) > (c.tacSling ? 2.5 : 1.5)) endPlan(c, 'giveup', 2, 0.3); // not gaining (after its first 0.6 s out, while the speed builds): back into its slipstream
     else if (toBrake < 8 || !straight) { // the braking point: near enough on the inside, or alongside on the outside, goes on into the corner
       // (a pass on the straight not done by the braking point goes on as a dive down the inside only where a dive works (the
       // attack map), or when already properly alongside: elsewhere it drops back in behind. Diving into Les Combes from a
@@ -5125,7 +5125,8 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   }
   if (c.gridHold || c.isPlayer) { /* no tactics until the field has funnelled into line (and none for the player's car when the computer drives it) */ }
   else if (c.tac === 0 || c.tac === 5) {
-    const o = ahead, g = gapA, key = cid * 8 + (o ? o.id : 0), fm = c.force, may = (m) => wayOK(c, cid, m), way = atkWay(c, cid); // (the ways the attack map allows here, and the one it names; fm: a test forcing one way at one corner, tools/attack-lab.mjs)
+    // (key: one try at each car per corner, each lap; it was per corner only, so on Pinewood, with one corner, once a race)
+    const o = ahead, g = gapA, key = (c.lap * 64 + Math.max(0, cid)) * 8 + (o ? o.id : 0), fm = c.force, may = (m) => wayOK(c, cid, m), way = atkWay(c, cid); // (the ways the attack map allows here, and the one it names; fm: a test forcing one way at one corner, tools/attack-lab.mjs)
     if (o && straight && C && g < 2 * CAR_HL + (BOLD ? 14 : Math.max(9, DIVE_REACH[difficulty] + 2)) && c.atkCool <= 0 && vf - closing(o) < 10) { // (a crawling car is steered round instead, below)
       // a car length or two behind on a straight: pull out to pass when quicker, with straight enough left to get alongside
       // before braking; or, right on its tail as the braking point nears, to dive down the inside. Out of a slipstream, only
@@ -5137,20 +5138,23 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       // it pulls out and draws past on the tow it still has beside it and the air it no longer pushes. Held to the other car's
       // speed in its slipstream, it never had the extra speed the rule above waits for, and the field ran nose to tail)
       const towPull = TRACK.banked && c.tac === 5 && o === c.tacTgt && !friend && !calm && g - 2 * CAR_HL < 4 + 0.05 * vf && dv > -0.5 && toBrake > 300 && simT - (c.towT ?? -99) > 8;
-      const soon = toBrake < vf * 2.2 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
+      // (closing fast on a straight with room to get alongside: it pulls out beside, rather than braking hard to keep its gap and
+      // lurching in the mirror, as it did, in the player's words, "overspeed, and then hitting the brakes")
+      const rush = !calm && !friend && c.atkTry !== key && dv > 2.5 && g - 2 * CAR_HL < 12 && toBend > vf * 2;
+      const soon = toBrake < vf * 2.6 && toBrake > vf * 0.6; // about 2 s before the braking point (or a near-flat corner's start): time to get across first
       const skD = skP * (1 + ATTACK_BONUS[difficulty]), late = lateDiveAt(c, cid) || o.human; // (on a person, always the late dive: it brakes as late as the racing line)
       // (a dive on a person wherever it beats them: on tarmac, not on gravel, where doomed dives doubled, nor on the Alps' walls)
       // (a divebomb on a person: level with them by the turn-in is enough, where the inside is the diver's, as the racing rule has
       // it; or, right on their tail with the inside open, it lunges anyway, half the time. Judged by reaching the apex level, it
       // never went: the player, braking at the grip limit, set up a dive at La Source and Les Combes, and no rival took it)
-      if (c.bombKey !== key) { c.bombKey = key; c.bombOK = rng() < 0.5; }
-      const lunge = o.human && c.bombOK && g < 2 * CAR_HL + 4 && dv > -0.5 && roomAhead(o, C.ins, 1.5) >= need;
+      if (c.bombKey !== key) { c.bombKey = key; c.bombOK = rng() < 0.75; }
+      const lunge = o.human && c.bombOK && g < 2 * CAR_HL + 8 && dv > -0.5 && roomAhead(o, C.ins, 1.5) >= need; // (three times in four, from up to 8 m back: it was half the time, from 4 m)
       const reachDive = beats(c, vf, o, o.human ? C.a : LINE_APEX[cid], late ? lateLim(skD) : limits(10, skD), o.human ? -CAR_HL : 0);
       const dive = (may('dive') || (o.human && TRACK.tarmac && !TRACK.alpine)) && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + (BOLD ? 12 : diveGo(cid) + 1.5) && dv > -1 && roomBy(o, C.ins) >= need && (reachDive || lunge);
       const wide = may('wide') && c.diveTry !== key && !calm && !friend && soon && g < 2 * CAR_HL + 4 && dv > -0.5 && (fm || way === 'wide' || (roomBy(o, C.ins) < need && outsideOK(C, sk))) && roomBy(o, -C.ins) >= need; // (where the map names the outside, it goes round it whether or not the inside is open)
-      if (drag || dive || wide || towPull) {
-        const pull = drag || towPull; if (towPull) c.towT = simT;
-        if (drag) c.atkTry = key; else if (!towPull) c.diveTry = key;
+      if (drag || dive || wide || towPull || rush) {
+        const pull = drag || towPull || (rush && !dive && !wide); if (towPull) c.towT = simT;
+        if (drag || rush) c.atkTry = key; else if (!towPull) c.diveTry = key;
         if ((BOLD || rng() < ATTACK_CHANCE[difficulty])) {
           // the side it isn't covering, the inside of the next corner first
           const tA = pull ? clamp((1.2 * (g + CAR_HL + 1)) / Math.max(dv, 0.5), 2, 6) : 2; // (about how long until it is past)
