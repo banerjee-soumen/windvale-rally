@@ -102,7 +102,7 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 /* the rear-view mirror: the picture is drawn into the game's canvas underneath; this is its frame */
 #mirror{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);width:min(30vw,420px);aspect-ratio:3.6/1;border:2px solid var(--gold-soft);border-radius:10px;box-shadow:0 6px 18px rgba(8,18,24,.35);pointer-events:none}
 @media (max-width:640px){#mirror{top:calc(8px + var(--sat));width:34vw}}
-@media (max-width:420px){#rivalsSeg button{padding:6px 8px;font-size:13px}} /* (five choices on one line on a phone) */
+@media (max-width:420px){#rivalsSeg button{padding:6px 8px;font-size:13px}} /* (four choices on one line on a phone) */
 #minimap{display:block;width:150px;height:150px}
 #gauge{position:absolute;right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));width:150px;height:150px;border-radius:50%;display:grid;place-items:center}
 #gauge svg{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
@@ -411,11 +411,10 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div>
       <div class="optrow"><span class="optlbl">Rivals</span>
         <div class="seg pills" id="rivalsSeg" role="radiogroup" aria-label="How fast the rivals drive">
-          <button type="button" role="radio" id="d0" aria-checked="false">Easy</button>
-          <button type="button" role="radio" id="d1" aria-checked="true">Normal</button>
+          <button type="button" role="radio" id="d0" aria-checked="true">Easy</button>
+          <button type="button" role="radio" id="d1" aria-checked="false">Medium</button>
           <button type="button" role="radio" id="d2" aria-checked="false">Hard</button>
-          <button type="button" role="radio" id="d3" aria-checked="false">Elite</button>
-          <button type="button" role="radio" id="d4" aria-checked="false">Match</button>
+          <button type="button" role="radio" id="d3" aria-checked="false">Match</button>
         </div>
       </div>
       <div class="optrow"><span class="optlbl">Laps</span>
@@ -516,10 +515,9 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <div class="optrow" id="lbRivalsRow"><span class="optlbl">Computer rivals</span>
         <div class="seg pills" role="radiogroup" aria-label="Computer rivals">
           <button type="button" role="radio" id="rv0" aria-checked="false">None</button>
-          <button type="button" role="radio" id="rv1" aria-checked="false">Easy</button>
-          <button type="button" role="radio" id="rv2" aria-checked="true">Normal</button>
+          <button type="button" role="radio" id="rv1" aria-checked="true">Easy</button>
+          <button type="button" role="radio" id="rv2" aria-checked="false">Medium</button>
           <button type="button" role="radio" id="rv3" aria-checked="false">Hard</button>
-          <button type="button" role="radio" id="rv4" aria-checked="false">Elite</button>
         </div>
       </div>
       <p class="info" id="lbRivalsInfo" hidden></p>
@@ -4705,10 +4703,12 @@ function brakeHelp(c, v, h = BRAKE_HELP) {
   }
   return clamp((need - h.from) / (h.full - h.from), 0, 1) * h.max;
 }
-// racecraft, by difficulty (Easy, Normal, Hard, Elite): how keen a rival is to go for a pass and to defend, how much later it
-// brakes when diving down the inside, how soon it reacts when the car ahead moves across to cover the side it picked (s),
-// how often it may then switch to the other side, and whether it tucks into the slipstream of the car ahead on purpose
-const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.4, 0.5, 0.6], ATTACK_BONUS = [0.02, 0.035, 0.04, 0.03];
+// racecraft, by difficulty (Easy, Medium, Hard; Match races as Hard): how keen a rival is to go for a pass and to defend, how
+// much later it brakes when diving down the inside, how soon it reacts when the car ahead moves across to cover the side it
+// picked (s), how often it may then switch to the other side, and whether it tucks into the slipstream of the car ahead on
+// purpose. (Three levels since 8 Dec 2026, the player's idea: Easy keeps the old Easy's racecraft, Medium the old Hard's,
+// Hard the old Elite's)
+const ATTACK_CHANCE = [0.45, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.5, 0.6], ATTACK_BONUS = [0.02, 0.04, 0.03];
 // bolder racing, a test (the player's idea, December 2026), with &bold=on in the link: rivals take every chance to attack, dive
 // from further back (12 m, nose to tail), and don't back out of a move (not near enough at the braking point, no overlap by the
 // turn-in, or past the apex); no calm first corner; they sit right on a car's bumper (0.3 m) and run side by side with just room
@@ -4716,18 +4716,18 @@ const ATTACK_CHANCE = [0.45, 0.7, 0.9, 0.95], DEFEND_CHANCE = [0.25, 0.4, 0.5, 0
 // back into the slipstream when not gaining on a straight (out of the tow it only fell further back), not driving into the back
 // of a car in their path, the mirror before moving across, and backing out when the inside closes
 const BOLD = new URLSearchParams(location.search).get('bold') !== 'off'; // (bold is the default since 7 Dec 2026, when the player asked for nosier, pushier rivals; &bold=off in the link brings back the careful ones)
-const REACT = [0.8, 0.65, 0.5, 0.4], SWITCHES = [0, 1, 1, 1], TOW = [false, true, true, true];
+const REACT = [0.8, 0.5, 0.4], SWITCHES = [0, 1, 1], TOW = [false, true, true];
 // how far back (m, from its nose to the other car's tail) a rival may be to look for a pass on a straight, and how near it
 // must be by the braking point to go on with a dive (it brakes later, and gains under braking; from further back the other
 // car's line reaches the inside first, and it backs out while there is still room). It pulls out for a dive only once that
 // near, give or take 1.5 m (from further back it lost the slipstream, never got close, and every look came to nothing);
 // and the extra room it leaves before braking in a switchback
-const DIVE_REACH = [3, 4, 6, 8], DIVE_GO = [1.5, 2.5, 4.5, 6], SWB_GAP = 4;
+const DIVE_REACH = [3, 6, 8], DIVE_GO = [1.5, 4.5, 6], SWB_GAP = 4;
 // pushing: the closer a rival is to the car ahead, the harder it pushes: a third of the way within 3 s of it, two thirds
 // within 2 s, all the way within 1 s; and a rival with a car within 1 s behind it pushes half way to keep it there. All the
 // way, it corners this much faster and brakes later to match (half that in snow), and makes twice as many mistakes
 // (see ERR_CHANCE). Cruising, with nobody near, it drives at its own pace (TRACK_PACE)
-const PUSH_MAX = [0.015, 0.02, 0.025, 0.03];
+const PUSH_MAX = [0.015, 0.025, 0.03];
 // the first lap is calm (more room, no dives, switchbacks or defending, half the mistakes) only until 60 m past the end of
 // the first corner, so the field doesn't tangle there; then everyone races
 const CALM_END = CORNERS.length ? ((CORNERS[NEXT_C[0]].b + N) % N) * DS + 60 : 0;
@@ -4741,8 +4741,8 @@ const GRID_LANE_C = CORNERS.length && ((CORNERS[NEXT_C[0]].a + N) % N) * DS < 80
 // one to one and a half seconds). They cost from a few tenths to a second or two, and keep a race from settling into a procession. (Braking too
 // late cost nothing: the car simply slowed mid-corner)
 // (Cut by 60%, and pushing from three times to twice, once the slipstream became strong enough to bring a chasing car back:
-// Elite, about one mistake every 8 laps of Spa cruising, one every 4 pushing hard)
-const ERR_CHANCE = [0.018, 0.014, 0.01, 0.007];
+// Hard, about one mistake every 8 laps of Spa cruising, one every 4 pushing hard)
+const ERR_CHANCE = [0.018, 0.01, 0.007];
 const OFF_SKILL = SNOWING ? 0.94 : WET ? (TRACK.tarmac ? 0.99 : 0.95) : TRACK.tarmac ? 1.02 : 0.97; // the most a rival well off the racing line pushes (less in rain, less again in snow)
 // the corner each point is in, from where it starts to bend to 12 m past its end (its number + 1; 0 on a straight). Most moves
 // start on the straights; in a corner only one: up the inside of a car that has run wide (plan 6)
@@ -5127,7 +5127,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   // corner it must brake for (or sooner, once nobody is within 25 m of it). A corner it can take flat out in its own lane,
   // at the speed it will have reached by then, the field takes side by side; and a first corner too near the grid to funnel
   // for (GRID_LANE_C: Wigeno's, 36 m from the line) always. (Wigeno's was meant to count as flat out, but only the quickest
-  // rivals, at Elite, judged it so: on Easy to Hard the rest broke from their lanes at once, standing on the grid, and
+  // rivals, at the old Elite (now Hard), judged it so: on the slower levels the rest broke from their lanes at once, standing on the grid, and
   // swung across the road into one another)
   if (c.gridHold) {
     const vA = C ? limits(-1, sk)[C.apex] : 99, brakeDist = Math.max(0, vf * vf - vA * vA) / (2 * SURF.decel * 0.85);
@@ -5270,7 +5270,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
 // on the other tracks, where the racing already felt right, firm braking brought more knocks (Rally: 3 a race, from 0.4) and
 // fewer passes (Wigeno), so they keep the old way; a dive there brakes firmly too, as at Spa and Vienna)
 const FIRM_BRAKES = TRACK.id === 'ardenwood' || TRACK.id === 'kaiserstadt' || TRACK.id === 'monza'; // (Monza too: its chicanes come at the end of its straights)
-const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.5, 1.6, 1.7], thrK: [1.4, 1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
+const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.6, 1.7], thrK: [1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -5388,16 +5388,18 @@ function aiTarget(c, dt) {
 let state = 'loading', raceT = 0, clock = 0, cdT = 0, cdShown = -1, finishOrder = [], resultsT = 0;
 let assistSteer = 3, assistPedal = 3, tiltOn = false; // a phone's assist levels, 0 (off) to 3 (full), and tilt steering
 const GARDEN_PUSH = 0.33; // how much of a rival's skill past 1.0 counts on Wigeno (and Suzuka)
-let difficulty = 1, matchOn = false, assistOn = true, bestEver = store.get(BEST_KEY, null);
+const LEVEL_NAMES = ['Easy', 'Medium', 'Hard'];
+let difficulty = 0, matchOn = false, assistOn = true, bestEver = store.get(BEST_KEY, null);
 let damageOn = false, raceDamage = false; // the Damage switch, and whether the race being driven has damage
 if (!(bestEver > 20)) bestEver = null;
-// how close to the limit the rivals drive, on Easy, Normal, Hard and Elite: the share of the grip-limit speed they take
-// corners at (worked out with the tyres' full grip, along the baked racing line), and the square of it of the car's best
-// braking. 0.97: 3% under the limit; over 1 the car slides wide. Easy, Normal and Hard about as quick as before the rivals
-// drove this way (Spa, December 2026); Elite set against the player's own laps
-const DIFF = [0.665, 0.745, 0.87, 0.97];
+// how close to the limit the rivals drive, on Easy, Medium and Hard: the share of the grip-limit speed they take corners at
+// (worked out with the tyres' full grip, along the baked racing line), and the square of it of the car's best braking. 0.97:
+// 3% under the limit; over 1 the car slides wide. Hard set against the player's own laps; Easy and Medium are the old Normal
+// and Hard (Spa, 5 Dec 2026: about 133 s and 115 s a lap, against Hard's 103 s). (The old Easy, 0.665, about 144 s at Spa,
+// was dropped on 8 Dec 2026)
+const DIFF = [0.745, 0.87, 0.97];
 // and each track's own trim on that, so the middle of the field, cruising on its own, laps as fast as the player's best
-// there (Elite, measured December 2026; the player asked for rivals as fast as them, not slower); pushing takes them past it
+// there (Hard, measured December 2026; the player asked for rivals as fast as them, not slower); pushing takes them past it
 // (see PUSH_MAX). SKILL_SPREAD: how far apart the rivals' own paces are, a tenth of the gaps in their specs (Mira to Juno
 // under 1%, about 0.3 s a lap at Wigeno; it was 3%, and the slower ones never raced anyone)
 const SKILL_SPREAD = 0.1;
@@ -5437,7 +5439,7 @@ function resetRace() {
   matchReset();
   cars.forEach((c, k) => {
     placeCar(c, -c.slot.back, c.slot.lane);
-    Object.assign(c, { lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
+    Object.assign(c, { catchE: 0, lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
     Object.assign(c, { script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pits: 0, ghostT: 0 });
     c.dev = c.slot.lane - RL[W(-c.slot.back)]; c.hold = c.slot.lane; c.gridHold = !c.human; // rivals start by holding their grid lane
     c.marks.fill(0); c.markK = -1; c.prog = 0;
@@ -5488,7 +5490,7 @@ function completeLap(c) {
 // about 1% a lap; 1 s, about 3%); it comes down only once the nearest rival is more than 1.5 s ahead. (Aiming for a rival within
 // a second, the field matched the player's pace and the player simply led all race; reacting at a third of this, it never
 // caught up.) After the player goes off the road or nearly stops, it holds for 4 s, so the field doesn't slow down for the
-// player's mistakes. From 8% under Elite to 10% over, and a rival's own pace never over 1.05. And the rival right behind the
+// player's mistakes. From 8% under Hard to 10% over, and a rival's own pace never over 1.05. And the rival right behind the
 // player, within 1.5 s, hunts: 4% quicker on top (c.hunt). Not in the
 // first 20 s (the start sorts itself out), and the pace at each lap's end is kept for the track's next race. It knows nothing
 // about the player but the gaps
@@ -5512,11 +5514,24 @@ function matchStep(dt) {
   const e = MATCH.gap > 0.4 ? Math.min(MATCH.gap - 0.4, 6) : MATCH.gap < -1.5 ? Math.max(MATCH.gap + 1.5, -6) : 0;
   if ((e > 0 && MATCH.trend > -0.02) || (e < 0 && MATCH.trend < 0.02)) MATCH.k = clamp(MATCH.k + e * 3e-4 * dt, 0.92, 1.1);
 }
+// catch-back (8 Dec 2026, the player's idea: on the old Elite the rivals ahead ran away after a lap or two, at the player's
+// best pace or faster, as pushing only ever adds speed): a rival ahead of the leading person (in single player, the player)
+// that gets more than 1 s clear of them eases off, the more the further clear: about 1% at 2 s, 4% from 3 s on. It follows the
+// gap within a few seconds (CATCH.t), car by car, on every level and in Match. Within 1 s it races at full pace, and rivals
+// behind are never helped. (It replaces the old ease-off on Easy and Normal: up to 4%, by distance ahead of the leading person,
+// 4% only at 450 m, and well under 1% at the gaps that mattered)
+const CATCH = { from: 1, span: 2, max: 0.04, t: 2 };
+function catchBack(c, P, dt) {
+  let aim = 0;
+  if (P && !c.finished && !P.finished) { const g = gapBehind(c, P); if (g != null && g > CATCH.from) aim = CATCH.max * clamp((g - CATCH.from) / CATCH.span, 0, 1) ** 2; }
+  c.catchE = (c.catchE || 0) + (aim - (c.catchE || 0)) * Math.min(1, dt / CATCH.t);
+  return c.catchE;
+}
 function updateRace(dt) {
   const racing = state === 'race' || state === 'finished';
   if (DRILL && state === 'race') drillStep(dt);
   matchStep(dt);
-  let lead = -1e18; for (const c of cars) if (c.human && c.score > lead) lead = c.score;
+  let leadCar = null; for (const c of cars) if (c.human && (!leadCar || c.score > leadCar.score)) leadCar = c;
   for (const c of cars) {
     // a person's own line: where across the road they drive at each point, averaged over the laps so far (rivals judge by it
     // which side of them a pass will have room on: people don't keep to the racing line, and the player's line at Spa swings
@@ -5557,9 +5572,9 @@ function updateRace(dt) {
     if (sp < 1.5 && c.startDelay <= 0) c.stuckT += dt; else c.stuckT = 0;
     if (c.tdist > HW + 18 || c.inWater) c.offT += dt; else c.offT = 0;
     if ((!c.isPlayer || c.auto) && (c.stuckT > 2.5 || c.offT > 3.5)) respawnCar(c, c.idx - 3);
-    // on Easy and Normal a rival far ahead of the leading person eases off, up to 4% (no catching up from behind: pushing is
-    // by the gap to the car ahead, see PUSH_MAX)
-    if (!c.human) { const gap = (c.score - lead) * DS; c.skillNow = c.skill * (1 - clamp(gap / 450, 0, difficulty >= 2 ? 0 : 1) * 0.04) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.05); }
+    // a rival clear ahead of the leading person eases off (see CATCH; no catching up from behind: pushing is by the gap to
+    // the car ahead, see PUSH_MAX)
+    if (!c.human) { c.skillNow = c.skill * (1 - catchBack(c, leadCar, dt)) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.05); }
   }
   if (racing) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
@@ -6207,9 +6222,12 @@ document.addEventListener('pointerdown', () => { if (coarse && tiltOn && !tilt.o
 /* ============================== screens ============================== */
 let msgT = 0;
 function showMsg(text, secs = 1.5, cls = '') { const el = $('msg'); el.textContent = text; el.className = 'msg show ' + cls; msgT = secs; }
-// (4: Match, single player: Elite's racing, with the whole field's pace kept near the player's, see MATCH)
-function setDifficulty(d) { matchOn = d === 4; difficulty = matchOn ? 3 : d; for (let k = 0; k < 5; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
-[0, 1, 2, 3, 4].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
+// the Rivals buttons: 0 Easy, 1 Medium, 2 Hard, 3 Match (single player: Hard's racing, with the whole field's pace kept near the
+// player's, see MATCH). Saved as settings.rivals (0-2) and settings.match; settings saved before 8 Dec 2026 hold the old four
+// levels in settings.difficulty (Easy, Normal, Hard, Elite): Easy and Normal become Easy, Hard Medium, Elite Hard
+function setDifficulty(d) { matchOn = d === 3; difficulty = matchOn ? 2 : d; for (let k = 0; k < 4; k++) $('d' + k).setAttribute('aria-checked', String(k === d)); }
+[0, 1, 2, 3].forEach((k) => $('d' + k).addEventListener('click', () => setDifficulty(k)));
+const levelFrom = (s) => (s.match ? 3 : s.rivals != null ? clamp(s.rivals | 0, 0, 2) : [0, 0, 1, 2][clamp(s.difficulty | 0, 0, 3)]);
 // the phone's two assist sliders, each 0 (off) to 3 (full). Settings saved before the sliders (one choice of four) carry over
 const LEVELS = ['Off', 'Low', 'Medium', 'Full'], OLD_PA = { full: [3, 3], steer: [3, 0], pedals: [0, 3], off: [0, 0] };
 function showLevel(id, v) { const el = $(id); el.value = v; el.style.setProperty('--p', `${(v / 3) * 100}%`); el.setAttribute('aria-valuetext', LEVELS[v]); setText(id + 'V', LEVELS[v]); }
@@ -6223,7 +6241,7 @@ document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e
   e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
 }));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, match: matchOn, assist: assistOn, damage: damageOn, showLine: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { rivals: difficulty, match: matchOn, assist: assistOn, damage: damageOn, showLine: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -6236,7 +6254,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); shuffleGrid(); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(levelFrom(s)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -6387,7 +6405,7 @@ const TXT_BLOCKED = "Couldn't connect to the race, either directly or through th
 const TXT_NOT_FOUND = "Couldn't find that race. The host may have closed the page, or the link is old. Ask them for a new link.";
 const TXT_FULL = 'That race already has six players.';
 const TXT_VERSION = "The host's page is a different version of the game. Everyone, please reload the page.";
-let mp = null, pendingJoin = null, rivalPick = 1, peerLoad = null;
+let mp = null, pendingJoin = null, rivalPick = 0, peerLoad = null;
 // a line to the relay room for this race. For a friend it looks like a PeerJS connection to the host (on/send/close).
 // For the host it carries every friend who came in this way, each known by its number in the room.
 // With role 'auto' it goes into a lasting room (see enterRoom), where the relay says which role this page gets: 'role' first
@@ -6493,7 +6511,7 @@ function roomGuest(entry, r) {
   openGuestRelay(my, r);
 }
 // the host's choice of computer rivals, kept while its page loads another track
-function roomRivals() { try { const v = sessionStorage.getItem('windvale.roomRivals'); if (v !== null) return clamp(v | 0, -1, 3); } catch (e) { /* no storage */ } return difficulty; }
+function roomRivals() { try { const v = sessionStorage.getItem('windvale.roomRivals2'); if (v !== null) return clamp(v | 0, -1, 2); } catch (e) { /* no storage */ } return difficulty; }
 // the line to the room dropped. During a race: carry on alone (back to the room afterwards). Otherwise come straight back in
 function roomLost(my) {
   if (mp !== my) return;
@@ -6553,7 +6571,7 @@ function roomGo() {
   const [tr, wx] = roomPick(voteList());
   if (tr === TRACK.id && wx === WEATHER) { hostStart(); return; }
   hostBroadcast(my, { t: 'goto', tr, wx }); my.relay?.raw('hold'); // (the relay keeps this page's place as host while it loads)
-  try { sessionStorage.setItem('windvale.roomRivals', String(rivalPick)); } catch (e) { /* no storage */ }
+  try { sessionStorage.setItem('windvale.roomRivals2', String(rivalPick)); } catch (e) { /* no storage */ }
   for (const id of ['lbStart', 'againBtn']) { $(id).disabled = true; $(id).textContent = `Loading ${TRACKS[tr].name}…`; }
   saveSettings(); setTimeout(() => { location.href = roomPage(tr, wx, my.code); }, 250);
 }
@@ -6583,11 +6601,11 @@ function netErrorText(err) {
   return 'Something went wrong with the connection. Please try again.';
 }
 function lbStatus(text, err = false) { const el = $('lbStatus'); el.textContent = text; el.classList.toggle('err', err); }
-function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 5; k++) $('rv' + k).setAttribute('aria-checked', String(k - 1 === v)); }
+function setRivalsUI(v) { rivalPick = v; for (let k = 0; k < 4; k++) $('rv' + k).setAttribute('aria-checked', String(k - 1 === v)); }
 function showRivalsInfo() {
   const el = $('lbRivalsInfo'); if (!mp || mp.role !== 'guest' || !mp.hello) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${['Easy', 'Normal', 'Hard', 'Elite'][mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
+  el.textContent = (mp.rivals ? `${hostName()} chose computer rivals (${LEVEL_NAMES[mp.diff]}) to fill the grid up to six cars.` : `${hostName()} chose a race with no computer rivals, just the people.`)
     + (mp.dmg ? ' Damage is on: crashes slow the cars down.' : ' Damage is off.');
 }
 // the people in the lobby, each with their car's colour and their ping (the time a message takes to the host's computer and back).
@@ -6902,7 +6920,7 @@ function guestStart(d) {
   if (!seats.includes(0) || !seats.includes(you) || you === 0) return;
   my.raceNo = d.n | 0; my.inRace = true; my.seat = you; my.live = false;
   if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
-  difficulty = clamp(d.diff | 0, 0, 3); raceDamage = d.dmg === true; raceWear = d.wear === true; raceFuel = d.fuel === true; LAPS = d.laps ? clamp(d.laps | 0, 1, MAX_LAPS) : TRACK.laps;
+  difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true; raceWear = d.wear === true; raceFuel = d.fuel === true; LAPS = d.laps ? clamp(d.laps | 0, 1, MAX_LAPS) : TRACK.laps;
   setRoster(seats, you, !!d.rivals);
   beginRace();
   cdT = Math.max(1, 3.6 - my.lag); // line up "Go!" with the host's, allowing for the time the message took
@@ -7042,7 +7060,7 @@ function applyPack(c, a, lag) {
 // ---- lobby controls ----
 $('lbStart').addEventListener('click', () => { if ($('lobby').dataset.role === 'host') { if (mp?.room) roomGo(); else hostStart(); } else if (roomCode) enterRoom(roomCode); else joinRace(pendingJoin); });
 $('lbBack').addEventListener('click', leaveFriend);
-for (let k = 0; k < 5; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); if (mp?.room) try { sessionStorage.setItem('windvale.roomRivals', String(k - 1)); } catch (e) { /* no storage */ } });
+for (let k = 0; k < 4; k++) $('rv' + k).addEventListener('click', () => { setRivalsUI(k - 1); sendLobby(); if (mp?.room) try { sessionStorage.setItem('windvale.roomRivals2', String(k - 1)); } catch (e) { /* no storage */ } });
 $('lbName').addEventListener('input', () => {
   myName = cleanName($('lbName').value); store.set('windvale.name', myName);
   if (mp?.role === 'host') { mp.names[0] = myName; sendLobby(); renderPlayers(); } else send({ t: 'name', name: myName });
@@ -7338,7 +7356,7 @@ function saveTrace() {
   const data = {
     file: 'Windvale Rally trace', format: 2, saved: new Date().toISOString(), raceStarted: trace.at,
     track: TRACK.name, trackId: TRACK.id, lengthM: rk(TRACK_LEN, 10), points: N, pointSpacingM: rk(DS, 10000), halfWidthM: HW, laps: LAPS,
-    rivals: ['Easy', 'Normal', 'Hard', 'Elite'][difficulty], drivingHelp: player.assist, damage: raceDamage, samplesPerSecond: 180 / TRACE_EVERY,
+    rivals: matchOn && !mp ? 'Match' : LEVEL_NAMES[difficulty], drivingHelp: player.assist, damage: raceDamage, samplesPerSecond: 180 / TRACE_EVERY,
     guide: 't: seconds driven since the start; s: metres from the start line along the track centre; lat: metres left (+) or right (-) of the centre; ' +
       'x, z: position in metres; speed: forward speed in m/s; thr, brk: pedals 0-1; hb: handbrake; steer: front wheel angle in radians (+ left); ' +
       'steerIn: your steering input -1..1; gear: -1 is reverse; slipF, slipR: tyre slip angles in radians; alat, ax: sideways and forward acceleration in m/s2; ' +
@@ -7347,7 +7365,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), sling (a slingshot out of the slipstream, at the place the attack map gives) (value: side), switch (value: the new side), dive (value: side), giveup (value: why: 1 the other car pulled away, 2 not gaining, ' +
       '3 not near enough at the braking point, 4 its side covered, 5 no overlap at the turn-in, 6 the inside closed, 7 not gaining mid-corner), done (passed), ' +
-      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (on the player, each lap, with Match: the pace of the whole field, 1 as Elite), drill (dive practice: a new try, value: the corner\'s number; the cars are held still until drillGo), drillGo, drillEnd (value: metres the player came out ahead of the rival, - behind).',
+      'swb (switchback) (value: the other car), inside (up the inside mid-corner) (value: side), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (on the player, each lap, with Match: the pace of the whole field, 1 as Hard), drill (dive practice: a new try, value: the corner\'s number; the cars are held still until drillGo), drillGo, drillEnd (value: metres the player came out ahead of the rival, - behind).',
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
@@ -7523,9 +7541,9 @@ window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, placeCar, LINE_APEX
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(levelFrom(s)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, showLine: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { rivals: difficulty, match: matchOn, assist: $('assist').checked, damage: $('damage').checked, showLine: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
