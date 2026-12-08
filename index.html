@@ -5983,6 +5983,7 @@ function updateAudio() {
    So an update goes only when the feel changes clearly (in steps of 0.1), at most about 6 a second, each lasting long
    enough to run into the next, plus a refresh every half second while it lasts */
 const PEAK_F = Math.tan(Math.PI / (2 * P.CtF)) / P.Bf, PEAK_R = Math.tan(Math.PI / (2 * P.CtR)) / P.Br; // the slip angles of the most grip
+const RUMBLE_GAIN = 0.5; // every vibration is sent at half strength (full strength felt too forceful)
 let rumbleOn = true, joltUntil = 0, feelGear = 1, feelKnockT = 0, feelOn = false, feelLastT = 0, feelLast = { weak: 0, strong: 0, left: 0, right: 0 };
 let feelPadId = '', feelTrig = null; // does this controller have trigger motors? (null: not known yet, so try)
 function feelMix(c) {
@@ -6019,9 +6020,9 @@ function padFeel(dt) {
     if ((!on && !feelOn) || now - feelLastT < 160 || (!changed && (!on || now - feelLastT < 450))) return;
     feelLast = m; feelLastT = now; feelOn = on;
     if (!on) { act.reset?.()?.catch?.(() => {}); return; }
-    const fx = { duration: 600, weakMagnitude: m.weak, strongMagnitude: m.strong };
+    const fx = { duration: 600, weakMagnitude: m.weak * RUMBLE_GAIN, strongMagnitude: m.strong * RUMBLE_GAIN };
     if (trig) {
-      fx.leftTrigger = m.left; fx.rightTrigger = m.right;
+      fx.leftTrigger = m.left * RUMBLE_GAIN; fx.rightTrigger = m.right * RUMBLE_GAIN;
       const pr = act.playEffect('trigger-rumble', fx); // a controller that turns it down gets the main motors from now on
       pr?.then?.(() => { if (feelTrig === null) feelTrig = true; }, () => { feelTrig = false; feelLast = { weak: -1, strong: -1, left: -1, right: -1 }; });
     } else act.playEffect('dual-rumble', fx)?.catch?.(() => {});
@@ -6029,7 +6030,7 @@ function padFeel(dt) {
 }
 
 /* ============================== input ============================== */
-function rumble(s) { if (!rumbleOn) return; joltUntil = performance.now() + 100 + 220 * s; try { padRef?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 100 + 220 * s, strongMagnitude: clamp(s, 0, 1), weakMagnitude: clamp(s * 0.7, 0, 1) }); } catch (e) { /* not supported */ } }
+function rumble(s) { if (!rumbleOn) return; joltUntil = performance.now() + 100 + 220 * s; try { padRef?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 100 + 220 * s, strongMagnitude: clamp(s, 0, 1) * RUMBLE_GAIN, weakMagnitude: clamp(s * 0.7, 0, 1) * RUMBLE_GAIN }); } catch (e) { /* not supported */ } }
 let padPrev = { reset: false, start: false, cam: false };
 // every connected controller is read and they are combined, so whichever one is pressed works: the browser often lists
 // more than one (a second controller, a virtual one from another app, a wheel), and the first is not always the one in
