@@ -4724,6 +4724,9 @@ const PUSH_MAX = [0.015, 0.02, 0.025, 0.03];
 // the first lap is calm (more room, no dives, switchbacks or defending, half the mistakes) only until 60 m past the end of
 // the first corner, so the field doesn't tangle there; then everyone races
 const CALM_END = CORNERS.length ? ((CORNERS[NEXT_C[0]].b + N) % N) * DS + 60 : 0;
+// a first corner too near the grid to funnel into line for (Wigeno's starts 36 m past the line; every other track's, 120 m
+// or more): the field takes it in its grid lanes, side by side, slowing in its lane if it must, and funnels in after it
+const GRID_LANE_C = CORNERS.length && ((CORNERS[NEXT_C[0]].a + N) % N) * DS < 80 ? NEXT_C[0] : -1;
 // mistakes, by difficulty: the chance of one at each corner, cruising. Pushing, up to twice that (see PUSH_MAX), and half
 // on the calm start. Nearly half of them are running wide out of the corner, a wheel or two over the edge, easing off, for
 // about a second (not where a wall lines the outside, nor on the mountain road: there it brakes too early instead), three in ten
@@ -5115,13 +5118,16 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   }
   // off the start, each rival keeps to its grid lane down the opening straight, then funnels into line before the first
   // corner it must brake for (or sooner, once nobody is within 25 m of it). A corner it can take flat out in its own lane,
-  // at the speed it will have reached by then (Wigeno's first, 36 m from the line), the field takes side by side
+  // at the speed it will have reached by then, the field takes side by side; and a first corner too near the grid to funnel
+  // for (GRID_LANE_C: Wigeno's, 36 m from the line) always. (Wigeno's was meant to count as flat out, but only the quickest
+  // rivals, at Elite, judged it so: on Easy to Hard the rest broke from their lanes at once, standing on the grid, and
+  // swung across the road into one another)
   if (c.gridHold) {
     const vA = C ? limits(-1, sk)[C.apex] : 99, brakeDist = Math.max(0, vf * vf - vA * vA) / (2 * SURF.decel * 0.85);
     const vThere = C ? Math.sqrt(vf * vf + 2 * 5 * (toStart + ((C.apex - C.a + N) % N) * DS)) : 99; // (gaining about 5 m/s a second)
     const flat = C && vThere < Math.min(vA, laneLimit(C.apex, c.slot.lane, sk)) - 2;
     let crowded = false; for (const o of cars) if (o !== c && !o.inPit && Math.abs((o.prog - c.prog) * DS) < 25) crowded = true;
-    if (!crowded || (toStart < brakeDist + 60 && !flat) || raceT > 15) c.gridHold = false;
+    if (!crowded || (toStart < brakeDist + 60 && !flat && cid !== GRID_LANE_C) || raceT > 15) c.gridHold = false;
   }
   if (c.gridHold || c.isPlayer) { /* no tactics until the field has funnelled into line (and none for the player's car when the computer drives it) */ }
   else if (c.tac === 0 || c.tac === 5) {
