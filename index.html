@@ -461,7 +461,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       <p class="tip" id="tip-wearOn" hidden>Tyres lose grip as they wear: faster when sliding, spinning the wheels or locking the brakes. New ones at a pit stop.</p>
       <div class="trow"><label for="fuelOn" class="tlbl">Fuel</label><button type="button" class="ibtn" aria-label="About fuel" aria-expanded="false" aria-controls="tip-fuelOn">i</button><input type="checkbox" class="sw" id="fuelOn" role="switch"></div>
       <p class="tip" id="tip-fuelOn" hidden>A full tank lasts about 13 minutes. Refill at a pit stop; run dry and the car crawls.</p>
-      <div class="trow"><label for="rline" class="tlbl">Racing line</label><button type="button" class="ibtn" aria-label="About racing line" aria-expanded="false" aria-controls="tip-rline">i</button><input type="checkbox" class="sw" id="rline" role="switch"></div>
+      <div class="trow"><label for="rline" class="tlbl">Racing line</label><button type="button" class="ibtn" aria-label="About racing line" aria-expanded="false" aria-controls="tip-rline">i</button><input type="checkbox" class="sw" id="rline" role="switch" checked></div>
       <p class="tip" id="tip-rline" hidden>Shows the fastest line ahead. Green: fine. Yellow: brake soon. Red: brake now.</p>
       <div class="trow"><label for="mirrorOn" class="tlbl">Mirror</label><button type="button" class="ibtn" aria-label="About mirror" aria-expanded="false" aria-controls="tip-mirrorOn">i</button><input type="checkbox" class="sw" id="mirrorOn" role="switch" checked></div>
       <p class="tip" id="tip-mirrorOn" hidden>A rear-view mirror at the top of the screen, to see who is behind you.</p>
@@ -1870,7 +1870,7 @@ if (TRACK.tarmac) {
 // whether your speed now suits each bit of it, against the speed the tyres allow there (the grip-limit plan the rivals
 // use): green if you would need to brake only gently, or not at all, to be at that speed by then; yellow where you would
 // need to brake firmly; red where you are too fast to make it even braking hard
-let lineOn = false, mirrorOn = true;
+let lineOn = true, mirrorOn = true; // (the racing line is shown unless turned off; saved as showLine, December 2026: the old "line" setting, saved off by every race before the line became the default, is no longer read)
 const lineView = (() => {
   const pos = new Float32Array(N * 6), col = new Float32Array(N * 6), alpha = new Float32Array(N * 2), HALFW = 0.55;
   for (let i = 0; i < N; i++) for (let s = 0; s < 2; s++) {
@@ -6209,7 +6209,7 @@ document.querySelectorAll('.ibtn').forEach((b) => b.addEventListener('click', (e
   e.stopPropagation(); const t = $(b.getAttribute('aria-controls')), open = t.hidden; closeTips(b); t.hidden = !open; b.setAttribute('aria-expanded', String(open));
 }));
 $('tiltOn').addEventListener('change', () => { tiltOn = $('tiltOn').checked; if (tiltOn) enableTilt(true); });
-function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, match: matchOn, assist: assistOn, damage: damageOn, line: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
+function saveSettings() { assistOn = $('assist').checked; damageOn = $('damage').checked; lineOn = $('rline').checked; mirrorOn = $('mirrorOn').checked; fpsOn = $('fpsOn').checked; tiltOn = $('tiltOn').checked; rumbleOn = $('rumbleOn').checked; wearOn = $('wearOn').checked; fuelOn = $('fuelOn').checked; showFps(); store.set('windvale.settings', { difficulty, match: matchOn, assist: assistOn, damage: damageOn, showLine: lineOn, mirror: mirrorOn, fps: fpsOn, aSteer: assistSteer, aPedal: assistPedal, tilt: tiltOn, rumble: rumbleOn, wear: wearOn, fuel: fuelOn, len: raceLen }); }
 function beginRace() {
   SFX.init();
   for (const id of ['menu', 'results', 'pause', 'lobby']) $(id).hidden = true;
@@ -6222,7 +6222,7 @@ function beginRace() {
 function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); shuffleGrid(); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
-  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
 }
 function toMenu() {
   state = 'menu'; loadSettings(); setRoster([0], 0); resetRace(); setRacing(false);
@@ -7509,9 +7509,9 @@ window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, placeCar, LINE_APEX
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {
   const s = (data && data.settings) || store.get('windvale.settings', null);
-  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.line === true; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
+  if (s) { setDifficulty(s.match ? 4 : clamp(s.difficulty | 0, 0, 3)); $('assist').checked = s.assist !== false; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
   if (tiltOn) enableTilt(false); // (on a phone with tilt steering on: listen to the motion sensor; an iPhone asks permission at the first tap)
-  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, line: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ settings: { difficulty, assist: $('assist').checked, damage: $('damage').checked, showLine: $('rline').checked, fps: $('fpsOn').checked, aSteer: assistSteer, aPedal: assistPedal, tilt: $('tiltOn').checked, rumble: $('rumbleOn').checked } })); } catch (e) { /* optional */ }
   setWeatherSel(WEATHER); selectCard(TRACK.id, false);
   updateMenuBest(); resetRace(); state = 'menu';
   const btn = $('startBtn'); btn.disabled = false; btn.textContent = 'Start the race'; $('friendBtn').disabled = false;
