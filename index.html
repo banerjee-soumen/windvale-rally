@@ -5444,7 +5444,11 @@ function resetRace() {
     // and the brake assist ("gas and brakes"), each at the level picked, 0 (off) to 3 (full). On a controller or keyboard,
     // Driving help brings the gentler lift-off and the anti-spin helper too, at half strength
     const phone = c.isPlayer && coarse;
-    c.steerAssist = phone ? assistSteer : 0; c.steady = phone ? STEER_LV[c.steerAssist] : (c.isPlayer && assistOn) || !c.human ? 0.5 : 0; // (the rivals have the anti-spin helper too, as the player's car has with Driving help: without it, a slide over Raidillon's crest made them lift) c.brakeAssist = phone ? assistPedal : 0;
+    // (the rivals have the anti-spin helper too, as the player's car has with Driving help: without it, a slide over Raidillon's
+    // crest made them lift. The brake assist was cut off at the end of this comment, when it shared the line, from 5 to 8
+    // December: phones had no brake assist at all, and at full gas ran straight on at Spa's first corner)
+    c.steerAssist = phone ? assistSteer : 0; c.steady = phone ? STEER_LV[c.steerAssist] : (c.isPlayer && assistOn) || !c.human ? 0.5 : 0;
+    c.brakeAssist = phone ? assistPedal : 0;
     c.startDelay = c.human ? 0 : rr(0.15, 0.5);
     c.net.has = false;
   });
