@@ -4664,9 +4664,13 @@ function playerTarget(c, dt) {
   // car is actually travelling, turned further by up to just under the angle at which the tyres grip hardest. So full stick
   // is the sharpest turn the grip allows (never more, so the front doesn't wash out), a centred stick runs straight on, and
   // when the back slides the wheels follow the slide (they counter-steer) by themselves. At walking pace: plain steering.
-  // Below full, the wheel angle is part assisted, part plain
+  // Below full, the wheel angle is part assisted, part plain. The stick's travel is shared out evenly over the grip: a
+  // quarter of the way to full uses a quarter of the grip. (It turned the wheels by a share of that angle, and the tyres
+  // grip most for the first few degrees: a third of the stick's travel used 30% of the grip and half used 70%, so a thumb's
+  // wobble darted the car about on a straight while the outer half of the stick did almost nothing in a corner)
   if (c.steerAssist && vf > 2 && !c.reverse) {
-    const dirF = Math.atan2(vl + c.w * P.a, Math.max(vf, 4)), want = clamp(dirF + c.steerIn * ASSIST_SLIP, -0.56, 0.56);
+    const g = Math.min(1, Math.abs(c.steerIn) / ASSIST_FULL), slip = (Math.sign(c.steerIn) * Math.tan(Math.asin(g * ASSIST_F) / P.CtF)) / P.Bf;
+    const dirF = Math.atan2(vl + c.w * P.a, Math.max(vf, 4)), want = clamp(dirF + slip, -0.56, 0.56);
     const helped = lerp(c.steerIn * dmax, want, clamp((vf - 2) / 6, 0, 1)), k = STEER_LV[c.steerAssist];
     if (k >= 1) return helped;
     return lerp(c.steerIn * dmax + (1 - Math.abs(c.steerIn)) * align * (c.assist ? 0.85 : 0.45), helped, k);
@@ -4675,6 +4679,9 @@ function playerTarget(c, dt) {
 }
 // the front tyres grip hardest at a slip angle of about 7 to 8 degrees; the steering assist turns them to 90% of that
 const ASSIST_SLIP = (0.9 * Math.tan(Math.PI / (2 * P.CtF))) / P.Bf;
+// the front tyres' grip at that angle (as a share of their most), and the stick (after its shaping) that asks for all of it:
+// a little short of the end, so the last bit of the stick's travel is room to spare
+const ASSIST_F = Math.sin(P.CtF * Math.atan(P.Bf * ASSIST_SLIP)), ASSIST_FULL = 0.85;
 // brake assist: how hard to brake (0 to 1) now. It looks down the track as far as a stop from this speed would take and,
 // for each point, works out the braking needed to be down to a safe speed there on arrival (k of the racing line's full
 // grip limit), as a share of a hard stop. Below the share `from` it does nothing; above it, it brakes, fully at `full`.
@@ -6149,7 +6156,10 @@ function thumbStick(zone, stick, onMove, axis) {
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, end);
 }
 const shapeStick = (v, dead = 0.08) => Math.sign(v) * Math.pow(clamp((Math.abs(v) - dead) / (1 - dead), 0, 1), 1.35);
-thumbStick($('tzone'), $('stick'), (x, y, rx, ry) => { if (ry > 0) { x = clamp(rx, -1, 1); y = clamp(ry, 0, 1); } touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
+// the one stick: the thumb's distance to the side steers, even with it past the ring, on the gas side as on the brake side.
+// On the gas side the ring still eases the gas as the thumb goes out to the side (thumb up at full gas, then out all the
+// way: about three quarters gas). (On the gas side the ring cut the steering too: at full gas it went only 57% of the way)
+thumbStick($('tzone'), $('stick'), (x, y, rx, ry) => { x = clamp(rx, -1, 1); if (ry > 0) y = clamp(ry, 0, 1); touch.steer = -shapeStick(x, 0.12); touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); });
 // held sideways: the left stick steers and the right one works gas and brake, the same amounts as the one stick
 thumbStick($('tzL'), $('stickL'), (x) => { touch.steer = -shapeStick(x, 0.12); }, 'x');
 thumbStick($('tzR'), $('stickR'), (x, y) => { touch.thrA = clamp((-y - 0.1) / 0.72, 0, 1); touch.brkA = clamp((y - 0.1) / 0.72, 0, 1); }, 'y');
