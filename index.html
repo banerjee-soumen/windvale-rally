@@ -102,7 +102,7 @@ body{margin:0;overflow:hidden;background:#a8d5f1;color:var(--parch);font-family:
 /* the rear-view mirror: the picture is drawn into the game's canvas underneath; this is its frame */
 #mirror{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);width:min(30vw,420px);aspect-ratio:3.6/1;border:2px solid var(--gold-soft);border-radius:10px;box-shadow:0 6px 18px rgba(8,18,24,.35);pointer-events:none}
 @media (max-width:640px){#mirror{top:calc(8px + var(--sat));width:34vw}}
-@media (max-width:420px){#rivalsSeg button{padding:6px 8px;font-size:13px}} /* (four choices on one line on a phone) */
+@media (max-width:420px){#rivalsSeg button,#carSeg button,#lbcarSeg button{padding:6px 8px;font-size:13px}} /* (four choices on one line on a phone) */
 #minimap{display:block;width:150px;height:150px}
 #gauge{position:absolute;right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));width:150px;height:150px;border-radius:50%;display:grid;place-items:center}
 #gauge svg{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
@@ -426,10 +426,11 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         </div>
       </div>
       <div class="optrow"><span class="optlbl">Car</span>
-        <div class="seg pills" role="radiogroup" aria-label="Your car">
+        <div class="seg pills" id="carSeg" role="radiogroup" aria-label="Your car">
           <button type="button" role="radio" id="car-buggy" aria-checked="true">Buggy</button>
           <button type="button" role="radio" id="car-roadster" aria-checked="false">Roadster</button>
           <button type="button" role="radio" id="car-bubble" aria-checked="false">Bubble</button>
+          <button type="button" role="radio" id="car-original" aria-checked="false">Original</button>
         </div>
       </div>
     </div>
@@ -521,10 +522,11 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
       </div></div>
       <div class="optrow"><label class="optlbl" for="lbName">Your name</label><input id="lbName" class="field" maxlength="14" autocomplete="nickname" placeholder="Shown to the others"></div>
       <div class="optrow"><span class="optlbl">Your car</span>
-        <div class="seg pills" role="radiogroup" aria-label="Your car">
+        <div class="seg pills" id="lbcarSeg" role="radiogroup" aria-label="Your car">
           <button type="button" role="radio" id="lbcar-buggy" aria-checked="true">Buggy</button>
           <button type="button" role="radio" id="lbcar-roadster" aria-checked="false">Roadster</button>
           <button type="button" role="radio" id="lbcar-bubble" aria-checked="false">Bubble</button>
+          <button type="button" role="radio" id="lbcar-original" aria-checked="false">Original</button>
         </div>
       </div>
       <div class="optrow" id="lbRivalsRow"><span class="optlbl">Computer rivals</span>
@@ -4731,11 +4733,11 @@ function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
   if (ol) m.add(new THREE.Mesh(g, OL_CAR));
   return m;
 }
-// The cars' looks (December 2026). Three bodies to choose from, all drawn over the same car: only the look changes. The
+// The cars' looks (December 2026). Four bodies to choose from (the last, Original, the game's first car), all drawn over the same car: only the look changes. The
 // wheels stand in the same places and are the same size, the body fits the same length and width, and the driver sits in the
 // same spot, so the driving, the bumps between cars and the in-car camera are exactly as they were. Everyone has the Buggy
 // unless they pick another in the menu; computer rivals always drive the Buggy.
-const CAR_LOOKS = ['buggy', 'roadster', 'bubble'];
+const CAR_LOOKS = ['buggy', 'roadster', 'bubble', 'original']; // (Original: the first car, the blocky cab, back at the player's wish)
 const cleanLook = (v) => (CAR_LOOKS.includes(v) ? v : 'buggy');
 let myLook = cleanLook(store.get('windvale.car', 'buggy')); // (your pick, kept on this device)
 const buildCarMesh = (() => {
@@ -5125,6 +5127,38 @@ function buildBubble(s) {
   return done(root, body, wheels, scarf, m.B);
 }
 
+// ---- Original: the game's first car, as it was until December 2026: a blocky cab on a long flat body, side pods, a roll
+// hoop and a rear wing on two struts (brought back as a choice, last in the list, at the player's wish) ----
+function buildOriginal(s) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const m = mats(s);
+  part(body, new THREE.BoxGeometry(1.62, 0.36, 3.3), m.B, 0, 0.5, -0.05);
+  part(body, new THREE.BoxGeometry(1.25, 0.3, 1.05), m.B, 0, 0.47, 1.95, 0.16);
+  part(body, new THREE.BoxGeometry(1.55, 0.16, 0.26), m.D, 0, 0.36, 2.45);
+  part(body, new THREE.BoxGeometry(0.28, 0.32, 1.9), m.A, 0.86, 0.52, -0.1);
+  part(body, new THREE.BoxGeometry(0.28, 0.32, 1.9), m.A, -0.86, 0.52, -0.1);
+  part(body, new THREE.BoxGeometry(1.22, 0.5, 1.05), m.B, 0, 0.9, -1.25);
+  part(body, new THREE.BoxGeometry(0.08, 0.42, 0.08), m.D, 0.45, 1.27, -1.7, 0, 0, 0, false);
+  part(body, new THREE.BoxGeometry(0.08, 0.42, 0.08), m.D, -0.45, 1.27, -1.7, 0, 0, 0, false);
+  part(body, new THREE.BoxGeometry(1.75, 0.07, 0.5), m.A, 0, 1.49, -1.78);
+  const hoop = part(body, new THREE.TorusGeometry(0.52, 0.055, 6, 14, Math.PI), m.D, 0, 0.74, -0.66); hoop.scale.y = 1.45;
+  part(body, new THREE.BoxGeometry(0.62, 0.7, 0.14), m.D, 0, 0.98, -0.5, -0.15, 0, 0, false);
+  part(body, new THREE.CapsuleGeometry(0.27, 0.32, 4, 10), m.A, 0, 1.05, -0.28);
+  part(body, new THREE.SphereGeometry(0.26, 16, 12), m.H, 0, 1.55, -0.22);
+  part(body, new THREE.BoxGeometry(0.34, 0.12, 0.12), m.D, 0, 1.56, 0.0, 0, 0, 0, false);
+  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), m.A, 0.24, 1.12, 0.05, 1.2, 0, 0.25, false);
+  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), m.A, -0.24, 1.12, 0.05, 1.2, 0, -0.25, false);
+  part(body, new THREE.TorusGeometry(0.17, 0.03, 5, 12), m.D, 0, 1.08, 0.32, -0.5, 0, 0, false);
+  const scarf = new THREE.Group(); scarf.position.set(0, 1.32, -0.38); body.add(scarf);
+  part(scarf, new THREE.BoxGeometry(0.17, 0.025, 0.85), m.S, 0.06, 0, -0.42);
+  for (const x of [0.42, -0.42]) part(body, new THREE.SphereGeometry(0.11, 10, 8), m.L, x, 0.55, 2.38, 0, 0, 0, false);
+  const wheels = makeWheels(root, (spin) => {
+    part(spin, new THREE.CylinderGeometry(P.rw, P.rw, 0.3, 18), m.D, 0, 0, 0, 0, 0, Math.PI / 2);
+    part(spin, new THREE.CylinderGeometry(0.19, 0.19, 0.32, 8), m.M, 0, 0, 0, 0, 0, Math.PI / 2, false);
+    part(spin, new THREE.BoxGeometry(0.33, 0.36, 0.07), m.M, 0, 0, 0, 0, 0, 0, false);
+  });
+  return done(root, body, wheels, scarf, m.B);
+}
+
 // ---- joining a car's pieces: each group's meshes become one mesh per material and one for all their ink outlines, so a car
 // costs the graphics card about thirty draws instead of over a hundred ----
 function bake(geo, mtx, outline) {
@@ -5159,7 +5193,7 @@ function collapse(group) {
   if (ol.length) group.add(new THREE.Mesh(join(ol), OL_CAR));
 }
 return function buildCarMesh(s, look = 'buggy') {
-  const o = look === 'roadster' ? buildRoadster(s) : look === 'bubble' ? buildBubble(s) : buildBuggy(s);
+  const o = look === 'roadster' ? buildRoadster(s) : look === 'bubble' ? buildBubble(s) : look === 'original' ? buildOriginal(s) : buildBuggy(s);
   collapse(o.body); collapse(o.scarf); for (const w of o.wheels) collapse(w.spin);
   return o;
 };
@@ -6402,17 +6436,22 @@ function matchStep(dt) {
 }
 // catch-back (8 Dec 2026, the player's idea: on the old Elite the rivals ahead ran away after a lap or two, at the player's
 // best pace or faster, as pushing only ever adds speed): a rival ahead of the leading person (in single player, the player)
-// that gets more than 1 s clear of them eases off, the more the further clear: about 1% at 2 s, 4% from 3 s on. It follows the
+// that gets more than 1 s clear of them eases off, the more the further clear (now: see the last note below). It follows the
 // gap within a few seconds (CATCH.t), car by car, on every level and in Match. Within 1 s it races at full pace, and rivals
 // behind are helped only in Match (catch-up, below). (It replaces the old ease-off on Easy and Normal: up to 4%, by distance ahead of the leading person,
 // 4% only at 450 m, and well under 1% at the gaps that mattered)
 // (10 Dec 2026, after the player's Eifel race in Match, where the two leaders finished 13-15 s clear: the 4% it stopped at was
 // too little once Match had sped the whole field up 6-8% for the rivals stuck behind the player. Now it goes on growing past
 // 3 s, 3% more a second, up to 15% at 6.7 s, and in Match a rival clear ahead gets none of the field's extra pace: see below)
-const CATCH = { from: 1, span: 2, max: 0.04, t: 2, more: 0.03, top: 0.15 };
+// (10 Dec 2026, later: the leader then hovered 2 s ahead of the player all race, never further, never nearer: in Match it kept
+// the field's extra pace until it had eased off 1%, which came at 2 s. The player asked for 1 s. Now the easing starts at 1 s
+// (CATCH.at), 6% a second beyond it and growing (4% at 0.5 s over, 10% at 1 s over, 15% at most), and in Match the field's
+// extra pace fades out between 0.7 and 1 s ahead (CATCH.kIn), so a leader settles about 1 s ahead, a little more the faster
+// it is than the player)
+const CATCH = { at: 1, kIn: 0.3, p: 0.06, q: 0.04, top: 0.15, t: 2 };
 function catchBack(c, P, dt) {
-  let aim = 0;
-  if (P && !c.finished && !P.finished) { const g = gapBehind(c, P); if (g != null && g > CATCH.from) aim = Math.min(CATCH.top, CATCH.max * clamp((g - CATCH.from) / CATCH.span, 0, 1) ** 2 + CATCH.more * Math.max(0, g - CATCH.from - CATCH.span)); }
+  let aim = 0; c.catchG = null;
+  if (P && !c.finished && !P.finished) { const g = gapBehind(c, P); c.catchG = g; if (g != null && g > CATCH.at) { const e = g - CATCH.at; aim = Math.min(CATCH.top, CATCH.p * e + CATCH.q * e * e); } }
   c.catchE = (c.catchE || 0) + (aim - (c.catchE || 0)) * Math.min(1, dt / CATCH.t);
   return c.catchE;
 }
@@ -6480,7 +6519,7 @@ function updateRace(dt) {
     if (!c.human) {
       const cb = catchBack(c, leadCar, dt);
       c.skillNow = c.skill * (1 + catchUp(c, leadCar, dt)) * Math.sqrt(tyreGrip(c));
-      if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * lerp(MATCH.k, Math.min(MATCH.k, 1), clamp(cb / 0.01, 0, 1)), 1.05);
+      if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * (c.catchG == null ? MATCH.k : lerp(MATCH.k, Math.min(MATCH.k, 1), smooth(CATCH.at - CATCH.kIn, CATCH.at, c.catchG))), 1.05);
       c.skillNow *= 1 - cb;
     }
   }
