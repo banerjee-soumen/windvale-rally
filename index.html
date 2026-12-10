@@ -866,6 +866,28 @@ function crossSlope(i, lat) {
 }
 // how far out the road (and in the Karussell its concrete) reaches on the side of offset lat
 const roadOut = (i, lat) => HW + (APRON_W[i] && APRON_SD[i] * lat > 0 ? APRON_W[i] : 0);
+// the Karussell's infield, inside the concrete. The ground's 5 m triangles cannot follow the sharp crease where the steep
+// concrete meets the grass: one reaching from the concrete to the infield rose up through the concrete (December 2026). So
+// near the crease they are lowered out of sight, and a finer grass verge is drawn over them, which the cars drive on too:
+// level with the concrete's white edge for its first metre, then rising smoothly to the ground as it was (H0) by 6.5 m, and
+// on along that ground out to 14 m. Where the concrete narrows away at its two ends, all of this fades out with it
+const INF = { flat: 1, rise: 6.5, out: 14 };
+let H0 = null;
+// the ground's own surface at a spot from the heights A, as its triangles are drawn (as heightAt, without the road)
+function gridSample(A, x, z) {
+  const gx = clamp((x + HALF) / GRID, 0, GN - 1.001), gz = clamp((z + HALF) / GRID, 0, GN - 1.001);
+  const ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, k = iz * GN + ix;
+  const h00 = A[k], h10 = A[k + 1], h01 = A[k + GN], h11 = A[k + GN + 1];
+  return fx + fz < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+}
+// the verge's height at a spot ed m beyond the concrete's inner edge, by road points a and b (u between them), the concrete
+// on side sg; or null where there is none
+function infieldY(a, b, u, sg, ed, x, z) {
+  const wa = APRON_W[a], wb = APRON_W[b], q = smooth(0.3, 2, lerp(wa, wb, u)); if (q <= 0 || !H0 || ed > INF.out) return null;
+  const yE = lerp(TY[a] + crossAdd(a, sg * (HW + wa)), TY[b] + crossAdd(b, sg * (HW + wb)), u), g0 = gridSample(H0, x, z);
+  const P = lerp(yE, g0, smooth(INF.flat, INF.rise, ed)), N0 = ed <= 1.5 ? yE : lerp(yE, g0, smooth(1.5, 3, ed)); // (N0: as it would be without the verge)
+  return lerp(N0, P, q);
+}
 // is a spot on the Karussell's concrete, or within margin (m) of its inner edge (for keeping scenery off it)
 function onApron(x, z, margin = 0) {
   if (!TRACK.eifel) return false; const t = TIDX[gridK(x, z)]; if (t < 0) return false;
@@ -1612,6 +1634,7 @@ function roadSurfaceY(x, z, lvl, g) {
   }
   const b = W(a + 1), lat = (x - lerp(TX[a], TX[b], u)) * lerp(NX[a], NX[b], u) + (z - lerp(TZ[a], TZ[b], u)) * lerp(NZ[a], NZ[b], u), al = Math.abs(lat);
   const ro = TRACK.eifel ? lerp(roadOut(a, lat), roadOut(b, lat), u) : HW; // (the Eifel's Karussell: the road reaches further in, over its concrete)
+  if (TRACK.eifel && H0) { const sg = APRON_SD[a] || APRON_SD[b]; if (sg && sg * lat > ro) { const y = infieldY(a, b, u, sg, sg * lat - ro, x, z); if (y !== null) return y; } } // (and beyond it, its grass verge)
   if (al > ro + 3) return null;
   const y = TRACK.eifel ? lerp(TY[a] + crossAdd(a, lat), TY[b] + crossAdd(b, lat), u) : lerp(TY[a], TY[b], u) + lerp(BANK_S[a], BANK_S[b], u) * clamp(lat, -(HW + 1), HW + 1);
   return al <= ro + 1.5 ? y : lerp(y, g, smooth(ro + 1.5, ro + 3, al));
@@ -1680,12 +1703,29 @@ if (TRACK.cross) { // (Suzuka and Pinewood)
 }
 // Pinewood: the ground under and beside the road kept just below the road's own surface, out to 2.5 m past its edge, so none
 // of it shows through the tarmac or its verge (the meadow beside the inside of the loops is higher than the road's edge)
+const H0pre = TRACK.eifel ? H.slice() : null; // (the Eifel: the ground as it is now, before the road presses it down: see INF)
 if (TRACK.banked || TRACK.eifel) { // (the Eifel too: its ground's grid is coarse, 5 m, and its road steep)
   for (let k = 0; k < H.length; k++) {
     if (TIDX[k] < 0 || DIST[k] > HW + 2.5 + (TRACK.eifel ? APRON_W[TIDX[k]] : 0) || (XZONE && XZONE[k])) continue;
     const r = roadSurfaceY((k % GN) * GRID - HALF, Math.floor(k / GN) * GRID - HALF, TIDX[k], H[k]); if (r !== null) H[k] = Math.min(H[k], r - 0.06);
   }
   ROAD_EXACT = true;
+}
+// the Karussell's infield (see INF): the ground's points within 6.5 m beyond the concrete's inner edge lowered under both
+// the verge and the concrete's slope carried on inwards (and 25 cm more), so no triangle reaching across the crease shows
+// through either (the verge is drawn over them); fading out where the concrete narrows away
+if (TRACK.eifel) {
+  H0 = H0pre;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < N; i++) if (APRON_W[i]) { x0 = Math.min(x0, TX[i]); x1 = Math.max(x1, TX[i]); z0 = Math.min(z0, TZ[i]); z1 = Math.max(z1, TZ[i]); }
+  const pad = HW + APRON_MAX + INF.out + 10, gx0 = Math.max(0, Math.floor((x0 - pad + HALF) / GRID)), gx1 = Math.min(GN - 1, Math.ceil((x1 + pad + HALF) / GRID)), gz0 = Math.max(0, Math.floor((z0 - pad + HALF) / GRID)), gz1 = Math.min(GN - 1, Math.ceil((z1 + pad + HALF) / GRID));
+  if (x0 < 1e8) for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+    const k = gz * GN + gx, t = TIDX[k]; if (t < 0 || !APRON_W[t]) continue;
+    const sg = APRON_SD[t], x = gx * GRID - HALF, z = gz * GRID - HALF, ed = sg * ((x - TX[t]) * NX[t] + (z - TZ[t]) * NZ[t]) - (HW + APRON_W[t]), q = smooth(0.3, 2, APRON_W[t]);
+    if (ed <= 0 || ed > INF.rise || q <= 0) continue;
+    const yE = TY[t] + crossAdd(t, sg * (HW + APRON_W[t])), P = lerp(yE, H0[k], smooth(INF.flat, INF.rise, ed));
+    H[k] = Math.min(H[k], lerp(H0[k], Math.min(P, yE - 0.5 * ed) - 0.25, q));
+  }
 }
 // the pass: stone walls wherever the ground beside the road drops away (and both sides along the gallery, the dam and the
 // bridge); snow on the verges near the top
@@ -1914,6 +1954,20 @@ function addObstacle(x, z, r, top) { const k = Math.floor(x / OBS_CELL) * 4096 +
 // built in tiles of 32 by 32 squares (160 m): at every grid point near the road (within EIFEL_BAND), at every 4th further
 // off. Where a fine tile meets a coarse one, its edge follows the coarse one's, so no cracks open between them. The tiles
 // are gathered 4 by 4 into one mesh each (640 m across), so the ones out of view are skipped
+// the Eifel's ground colour at a spot (ny: how upright its slope is; d: how far it is from the middle of the road): meadow
+// greens in patches; under the trees, and the woods seen from afar, a deep green; bare rock where it is steep; a darker verge
+// along the road. (Shared by the ground's tiles and the Karussell's infield, so they match)
+const EIFEL_GC = { G1: new THREE.Color(0x7cbf4b), G2: new THREE.Color(0x5b9d3c), G3: new THREE.Color(0xa9cd5c), Wood: new THREE.Color(0x3c7440), Rock: new THREE.Color(0x938f80), Verge: new THREE.Color(0x5e9a44), Snow: new THREE.Color(0xf2f5f7) };
+function eifelGroundColor(t, x, z, ny, d) {
+  const C = EIFEL_GC;
+  t.copy(C.G2).lerp(C.G1, smooth(-0.25, 0.25, fbm(x / 45, z / 45, 3)));
+  t.lerp(C.G3, smooth(0.1, 0.45, fbm(x / 170 + 40, z / 170 - 20, 3)) * 0.6);
+  t.lerp(C.Wood, eifelForest(x, z) * smooth(HW + 9, HW + 34, d) * (0.72 + 0.28 * fbm(x / 26, z / 26, 2)));
+  t.lerp(C.Rock, smooth(0.8, 0.62, ny) * 0.8);
+  if (d < HW + 4) t.lerp(C.Verge, smooth(HW + 4, HW + 0.4, d) * 0.85);
+  if (WET) t.multiplyScalar(0.84); else if (SNOWING) t.lerp(C.Snow, smooth(0.62, 0.86, ny) * 0.9);
+  return t;
+}
 function eifelGround() {
   const T = 32, FAR = 4, NT = Math.ceil((GN - 1) / T), S = 4, NS = Math.ceil(NT / S);
   const fine = new Uint8Array(NT * NT);
@@ -1924,7 +1978,7 @@ function eifelGround() {
   }
   const isFine = (tx, tz) => tx >= 0 && tz >= 0 && tx < NT && tz < NT && fine[tz * NT + tx] === 1;
   const C = (h) => new THREE.Color(h);
-  const cG1 = C(0x7cbf4b), cG2 = C(0x5b9d3c), cG3 = C(0xa9cd5c), cWood = C(0x3c7440), cRock = C(0x938f80), cVerge = C(0x5e9a44), cSnow = C(0xf2f5f7), t = new THREE.Color();
+  const t = new THREE.Color();
   const Hk = (ix, iz) => H[clamp(iz, 0, GN - 1) * GN + clamp(ix, 0, GN - 1)];
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }), group = new THREE.Group();
   for (let sz = 0; sz < NS; sz++) for (let sx = 0; sx < NS; sx++) {
@@ -1950,14 +2004,7 @@ function eifelGround() {
         const e = st, gx = (Hk(ix + e, iz) - Hk(ix - e, iz)) / (2 * e * GRID), gz = (Hk(ix, iz + e) - Hk(ix, iz - e)) / (2 * e * GRID), ln = Math.hypot(gx, 1, gz);
         const ny = 1 / ln, d = DIST[k];
         pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z; nor[v * 3] = -gx / ln; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = -gz / ln;
-        // meadow greens in patches; under the trees, and the woods seen from afar, a deep green; bare rock where it is steep;
-        // a darker verge along the road
-        t.copy(cG2).lerp(cG1, smooth(-0.25, 0.25, fbm(x / 45, z / 45, 3)));
-        t.lerp(cG3, smooth(0.1, 0.45, fbm(x / 170 + 40, z / 170 - 20, 3)) * 0.6);
-        t.lerp(cWood, eifelForest(x, z) * smooth(HW + 9, HW + 34, d) * (0.72 + 0.28 * fbm(x / 26, z / 26, 2)));
-        t.lerp(cRock, smooth(0.8, 0.62, ny) * 0.8);
-        if (d < HW + 4) t.lerp(cVerge, smooth(HW + 4, HW + 0.4, d) * 0.85);
-        if (WET) t.multiplyScalar(0.84); else if (SNOWING) t.lerp(cSnow, smooth(0.62, 0.86, ny) * 0.9);
+        eifelGroundColor(t, x, z, ny, d);
         col[v * 3] = t.r; col[v * 3 + 1] = t.g; col[v * 3 + 2] = t.b; v++;
       }
       for (let r = 0; r < zs.length - 1; r++) for (let c = 0; c < nx - 1; c++) { const a = base + r * nx + c, b = a + 1, cc = a + nx, dd = cc + 1; idx[o++] = a; idx[o++] = cc; idx[o++] = b; idx[o++] = b; idx[o++] = cc; idx[o++] = dd; }
@@ -2255,6 +2302,24 @@ if (TRACK.eifel) {
     quad4(B, a, b, c, d, EDGE, [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2 - 1, (a[2] + c[2]) / 2]);
   }
   const m = new THREE.Mesh(bufGeo(B), vcToon({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 })); m.receiveShadow = true; scene.add(m);
+  // its grass verge inside (see INF), finely: columns from the concrete's edge out to 14 m, each 2 m along, in the ground's own
+  // colours, drawn over the ground (which is lowered under it) and under the concrete and its white edge
+  const ED = [0, 0.4, 1, 1.8, 2.8, 3.9, 5.1, 6.5, 8.5, 11, 14], NC = ED.length, pos = [], col = [], idx = [], tc = new THREE.Color(), rowOf = new Int32Array(N).fill(-1);
+  for (let q = 0; q < N; q++) {
+    if (!APRON_W[q]) continue; rowOf[q] = pos.length / 3; const sg = APRON_SD[q];
+    for (const ed of ED) {
+      const l = sg * (HW + APRON_W[q] + ed), x = TX[q] + NX[q] * l, z = TZ[q] + NZ[q] * l, y = heightAt(x, z, q);
+      gradAt(x, z, q); eifelGroundColor(tc, x, z, 1 / Math.sqrt(1 + GX * GX + GZ * GZ), distAt(x, z));
+      pos.push(x, y + 0.02, z); col.push(tc.r, tc.g, tc.b);
+    }
+  }
+  for (let q = 0; q < N; q++) { const j = W(q + 1); if (rowOf[q] < 0 || rowOf[j] < 0) continue; for (let c = 0; c < NC - 1; c++) { const a = rowOf[q] + c, b = a + 1, cc = rowOf[j] + c, d = cc + 1; idx.push(a, cc, b, b, cc, d); } }
+  if (idx.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    // (faces turned upwards, whichever side of the road the concrete is on)
+    const nm = g.attributes.normal; let up = 0; for (let k = 0; k < nm.count; k++) up += nm.getY(k); if (up < 0) { const ix = g.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } g.computeVertexNormals(); }
+    const vm = new THREE.Mesh(g, vcToon({ polygonOffset: true, polygonOffsetFactor: -2.5, polygonOffsetUnits: -5 })); vm.receiveShadow = true; scene.add(vm);
+  }
 }
 
 /* ============================== Eifel: steel barriers ============================== */
@@ -2562,7 +2627,7 @@ function reserve(x, z, r) {
 }
 const reserved = (x, z) => RES[resI(z) * RES_N + resI(x)] === 1;
 // grass and flowers keep off the paved old town, the town pavements and anything built
-const keepClear = (x, z) => (TRACK.eifel && onApron(x, z, 1)) || ((TRACK.alpine || TRACK.desert || TRACK.park || TRACK.coast) && reserved(x, z)) || (TRACK.coast && z > shoreZ(x) - 26) || (TRACK.street && (reserved(x, z) || oldTown(x, z) > 0.15 || (townAt(x, z) > 0.2 && distAt(x, z) < WALL_IN + 5)));
+const keepClear = (x, z) => (TRACK.eifel && onApron(x, z, 1.5)) || ((TRACK.alpine || TRACK.desert || TRACK.park || TRACK.coast) && reserved(x, z)) || (TRACK.coast && z > shoreZ(x) - 26) || (TRACK.street && (reserved(x, z) || oldTown(x, z) > 0.15 || (townAt(x, z) > 0.2 && distAt(x, z) < WALL_IN + 5)));
 if (TRACK.street) {
   const R2 = makeRng(1848), rnd = (a, b) => a + (b - a) * R2(), pick = (arr) => arr[(R2() * arr.length) | 0];
   const nearestIdx = (x, z) => { let b = 0, bd = 1e18; for (let i = 0; i < N; i++) { const d = (TX[i] - x) ** 2 + (TZ[i] - z) ** 2; if (d < bd) { bd = d; b = i; } } return b; };
@@ -8391,7 +8456,7 @@ addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
 window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, CATCH, CATCHUP, MATCH, placeCar, LINE_APEX, along, BOLD, CAR_HL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; }, get simT() { return simT; }, rngBurn(n) { for (let k = 0; k < n; k++) rng(); }, // (tests: a different run of chances)
-  keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, BANK_S, BANKH, BANKN, APRON_W, crossSlope, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get RL_BAKED() { return RL_BAKED; }, TRACK_FP, KERB_PAD, LINE_L, LINE_R, NX, NZ, SURF, P, GEARS, FINAL, RPM_K, torque, CAR_HW, KERB_IN, HW, COB_: COB, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, ERR_CHANCE, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
+  keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, BANK_S, BANKH, BANKN, APRON_W, APRON_SD, crossSlope, gridH: (x, z) => gridSample(H, x, z), heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get RL_BAKED() { return RL_BAKED; }, TRACK_FP, KERB_PAD, LINE_L, LINE_R, NX, NZ, SURF, P, GEARS, FINAL, RPM_K, torque, CAR_HW, KERB_IN, HW, COB_: COB, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, ERR_CHANCE, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
