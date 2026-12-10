@@ -134,6 +134,7 @@ h2{font-size:clamp(28px,5vw,40px);line-height:1.1}
 .seg{display:inline-flex;border:1px solid var(--gold-soft);border-radius:999px;overflow:hidden}
 .seg button{all:unset;cursor:pointer;padding:7px 16px;font-weight:800;font-size:14px;color:var(--parch)}
 .seg button[aria-checked="true"]{background:var(--gold);color:var(--ink)}
+.seg button[hidden]{display:none}
 .seg.pills{border:none;border-radius:0;overflow:visible;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .seg.pills button{border:1px solid var(--gold-soft);border-radius:999px;padding:6px 14px}
 .seg button:focus-visible,.cta:focus-visible,.ghost:focus-visible,.chk input:focus-visible{outline:2px solid var(--parch);outline-offset:2px}
@@ -429,6 +430,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         <div class="seg pills" id="carSeg" role="radiogroup" aria-label="Your car">
           <button type="button" role="radio" id="car-buggy" aria-checked="true">Buggy</button>
           <button type="button" role="radio" id="car-roadster" aria-checked="false">Roadster</button>
+          <button type="button" role="radio" id="car-rplus" aria-checked="false" hidden>Roadster+</button>
           <button type="button" role="radio" id="car-bubble" aria-checked="false">Bubble</button>
           <button type="button" role="radio" id="car-original" aria-checked="false">Original</button>
         </div>
@@ -525,6 +527,7 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         <div class="seg pills" id="lbcarSeg" role="radiogroup" aria-label="Your car">
           <button type="button" role="radio" id="lbcar-buggy" aria-checked="true">Buggy</button>
           <button type="button" role="radio" id="lbcar-roadster" aria-checked="false">Roadster</button>
+          <button type="button" role="radio" id="lbcar-rplus" aria-checked="false" hidden>Roadster+</button>
           <button type="button" role="radio" id="lbcar-bubble" aria-checked="false">Bubble</button>
           <button type="button" role="radio" id="lbcar-original" aria-checked="false">Original</button>
         </div>
@@ -4725,6 +4728,23 @@ const torque = (rpm) => { const x = (rpm - 4600) / 3600; return Math.max(150, 27
 // (for beats, below: guessing it, rivals reckoned they could out-accelerate the player down Spa's Kemmel straight)
 const ACC = new Float32Array(161);
 for (let k = 0; k <= 160; k++) { const v = k / 2; let f = 0; for (let g = 0; g < GEARS.length; g++) { const rpm = Math.max(IDLE, v * GEARS[g] * RPM_K); if (rpm < REDLINE) f = Math.max(f, (torque(rpm) * GEARS[g] * FINAL * 0.88) / P.rw); } ACC[k] = Math.min(6, f / P.m) - (P.cd * v * v + SURF.crr * v) / P.m; }
+// each car's own numbers for the driving (stepCar): every car has the standard ones, except the Roadster+
+const CAR_STD = { P, mu: 1, down: SURF.down, brake: SURF.brake, gears: GEARS, final: FINAL, rpmK: RPM_K, torque, front: 0, shift: 0.2, lift: 0, steerMin: 0 };
+// The Roadster+ (December 2026, a joke for the Eifel: in the menu only with ?crazy in the link). A Roadster with a big wing and
+// the numbers of the record car that lapped the real Nordschleife in 5:19.5 in 2018: 900 kg with its driver, about 1,180
+// horsepower (an engine driving the rear wheels, an electric motor the front ones: 35% of the pull), racing slicks (30% more
+// grip) and a huge amount of downforce (3.0, against 0.55: at 300 km/h it presses down with nearly 3 times the car's weight).
+// So it corners at about 1.9 g at 100 km/h, 3 g at 200 and 4.7 g at 300, brakes at over 4 g from high speed, and holds the
+// road over crests (the downforce pulls it down along with gravity: `lift`). Seven gears with near-instant changes; top speed
+// about 370 km/h, held back by the air. A perfect lap of the Eifel along the racing line works out at 5:03, 372 km/h at most
+// (tools/crazy-probe.mjs). The tyres' feel and the wheels' places are the Roadster's. Above 214 km/h the steering keeps
+// 0.13 rad of lock (the standard car's lock shrinks with speed, too little for this one's grip at 300)
+const CAR_RP = (() => {
+  const p = { ...P, m: 900, I: 1500, h: 0.3, cd: 0.59 }, final = 2.9;
+  return { P: p, mu: 1.3, down: 3.0, brake: 4.6, gears: [3.42, 2.69, 2.12, 1.68, 1.32, 1.04, 0.82], final, rpmK: (60 / (2 * Math.PI * p.rw)) * final,
+    torque: (rpm) => { const x = (rpm - 6000) / 3500; return Math.max(700, 1230 * (1 - 0.25 * x * x)); }, front: 0.35, shift: 0.05, lift: 3.0 / p.m, steerMin: 0.13 };
+})();
+const CRAZY = (() => { const v = new URLSearchParams(location.search).get('crazy'); return v !== null && !/^(0|false|off|no)$/i.test(v); })(); // (?crazy, ?crazy=true, ?crazy=on: the Roadster+ in the menu)
 const CAR_HL = 2.05, CAR_HW = 0.98;
 const OL_CAR = outlineMat(0.03, 0x1a2326);
 function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
@@ -4737,9 +4757,10 @@ function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
 // wheels stand in the same places and are the same size, the body fits the same length and width, and the driver sits in the
 // same spot, so the driving, the bumps between cars and the in-car camera are exactly as they were. Everyone has the Buggy
 // unless they pick another in the menu; computer rivals always drive the Buggy.
-const CAR_LOOKS = ['buggy', 'roadster', 'bubble', 'original']; // (Original: the first car, the blocky cab, back at the player's wish)
+const CAR_LOOKS = ['buggy', 'roadster', 'rplus', 'bubble', 'original']; // (Original: the first car, the blocky cab, back at the player's wish. rplus: the Roadster+, see CAR_RP)
 const cleanLook = (v) => (CAR_LOOKS.includes(v) ? v : 'buggy');
 let myLook = cleanLook(store.get('windvale.car', 'buggy')); // (your pick, kept on this device)
+if (myLook === 'rplus' && !CRAZY) myLook = 'roadster'; // (without ?crazy, the Roadster+ picked earlier stands in as a plain Roadster: kept for the next ?crazy)
 const buildCarMesh = (() => {
 const WHEELS = [[0.92, 1.2], [-0.92, 1.2], [0.92, -1.3], [-0.92, -1.3]];
 // the ink outline's push-out direction at each corner: the average of the surface directions of every corner at that spot
@@ -5009,7 +5030,7 @@ function buildBuggy(s) {
 }
 
 // ---- Roadster: a low open sports car with curved wings over the wheels ----
-function buildRoadster(s) {
+function buildRoadster(s, plus = false) {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const m = mats(s);
   const core = loft([
     { z: -2.08, w: 0.40, t: 0.68, b: 0.36, p: 3 },
@@ -5058,6 +5079,18 @@ function buildRoadster(s) {
   const gr = part(body, new THREE.SphereGeometry(1, 24, 12), m.D, 0, 0.37, 2.5, 0, 0, 0, false); gr.scale.set(0.2, 0.06, 0.04);
   part(body, ring(0.21, 0.065, 0.014), m.C, 0, 0.37, 2.525);
   for (const x of [0.13, -0.13]) { part(body, cyl(0.05, 0.2, 14), m.M, x, 0.36, -2.08, Math.PI / 2, 0, 0, false); part(body, new THREE.CircleGeometry(0.036, 12), m.D, x, 0.36, -2.182, 0, Math.PI, 0, false); }
+  // the Roadster+: a big rear wing (main plane and flap, tilted for downforce, on two pylons, with end plates), a fin down the
+  // fairing to the wing, and a splitter under the nose
+  if (plus) {
+    part(body, roundBox(1.84, 0.055, 0.42, 0.025, 2), m.D, 0, 1.2, -1.98, 0.15, 0, 0);
+    part(body, roundBox(1.84, 0.04, 0.17, 0.018, 2), m.A, 0, 1.3, -2.2, 0.55, 0, 0);
+    for (const sd of [1, -1]) {
+      part(body, roundBox(0.035, 0.38, 0.66, 0.015, 2), m.B, sd * 0.94, 1.17, -2.04);
+      part(body, roundBox(0.035, 0.38, 0.13, 0.012, 2), m.D, sd * 0.22, 1.0, -1.97);
+    }
+    part(body, roundBox(0.025, 0.26, 1.0, 0.012, 2), m.B, 0, 1.05, -1.45);
+    part(body, roundBox(1.36, 0.035, 0.32, 0.015, 2), m.D, 0, 0.22, 2.36);
+  }
   const scarf = driver(body, s, m);
   const wheels = makeWheels(root, (spin, sd) => {
     const W = 0.28, f = sd * (W * 0.42);
@@ -5193,14 +5226,15 @@ function collapse(group) {
   if (ol.length) group.add(new THREE.Mesh(join(ol), OL_CAR));
 }
 return function buildCarMesh(s, look = 'buggy') {
-  const o = look === 'roadster' ? buildRoadster(s) : look === 'bubble' ? buildBubble(s) : look === 'original' ? buildOriginal(s) : buildBuggy(s);
+  const o = look === 'roadster' || look === 'rplus' ? buildRoadster(s, look === 'rplus') : look === 'bubble' ? buildBubble(s) : look === 'original' ? buildOriginal(s) : buildBuggy(s);
   collapse(o.body); collapse(o.scarf); for (const w of o.wheels) collapse(w.spin);
   return o;
 };
 })();
 // give a car another look: its old model is taken away and a new one put where it stood (only between races)
 function setCarLook(c, look) {
-  look = cleanLook(look); if (c.look === look) return;
+  look = cleanLook(look); c.phy = look === 'rplus' ? CAR_RP : CAR_STD; // (the Roadster+ drives as it looks)
+  if (c.look === look) return;
   const old = c.mesh, mesh = buildCarMesh(c.spec, look);
   mesh.root.position.copy(old.root.position); mesh.root.quaternion.copy(old.root.quaternion); mesh.root.visible = old.root.visible;
   old.root.parent?.remove(old.root); old.root.traverse((o) => { if (o.isMesh && o.material !== OL_CAR) o.geometry.dispose(); });
@@ -5218,7 +5252,7 @@ const SPECS = [
 const MARK = 5; // a timing mark every 5 track points (10 m): each car's race time there gives the gaps between cars
 const ALL = SPECS.map((s, id) => {
   const mesh = buildCarMesh(s); scene.add(mesh.root);
-  return { id, spec: s, look: 'buggy', name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
+  return { id, spec: s, look: 'buggy', phy: CAR_STD, name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
     net: { has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, w: 0, at: 0, grounded: true, idx: 0, q: 0 },
     x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, yaw: 0, w: 0, steer: 0, steerIn: 0, in: { thr: 0, brk: 0, hb: false },
     gear: 1, rpm: IDLE, shiftT: 0, reverse: false, revT: 0, drive: 0, assist: true,
@@ -5277,6 +5311,8 @@ function surfaceUnder(c) {
   c.onRoad = Q.dist < HW + 0.25 || c.pitRoad > 0 || c.kerb || (APRON_W[c.idx] > 0 && APRON_SD[c.idx] * c.lat > 0 && al < HW + APRON_W[c.idx] + 0.25) || ((WALL[c.idx] & (c.lat > 0 ? 1 : 2)) !== 0 && al < WALL_IN + 0.6); // the strip by a wall is paved too
 }
 function stepCar(c, dt) {
+  // this car's own numbers: in here P, the gears and the engine are this car's (the standard ones, or the Roadster+'s)
+  const K = c.phy, P = K.P, GEARS = K.gears, RPM_K = K.rpmK, FINAL = K.final, torque = K.torque;
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
   const vf = c.vx * sy + c.vz * cy, vl = c.vx * cy - c.vz * sy;
   const vabs = Math.abs(vf), speed = Math.hypot(c.vx, c.vz);
@@ -5284,7 +5320,7 @@ function stepCar(c, dt) {
   const wy = waterY(c.x, c.z); c.inWater = heightAt(c.x, c.z, c.idx) < wy - 0.3 && c.y < wy + 0.3;
   if (c.dmgCool > 0) c.dmgCool -= dt;
   if (c.misfire > 0) c.misfire -= dt;
-  const mu = tyreGrip(c) * (c.kerb ? SURF.muKerb : c.cob ? SURF.muCob : c.onRoad ? SURF.mu : SNOWY[c.idx] ? SURF.muSnow : SURF.muOff), thr = c.in.thr, brk = c.in.brk;
+  const mu = tyreGrip(c) * K.mu * (c.kerb ? SURF.muKerb : c.cob ? SURF.muCob : c.onRoad ? SURF.mu : SNOWY[c.idx] ? SURF.muSnow : SURF.muOff), thr = c.in.thr, brk = c.in.brk;
 
   // gearbox and engine
   if (c.reverse) { if (thr > 0.1 && vf > -1.5) c.reverse = false; }
@@ -5297,7 +5333,7 @@ function stepCar(c, dt) {
     // than 6000 rpm, so out of a corner the car is in the gear that pulls hardest, not a high gear lugging at low revs (it
     // waited for 2900 rpm before, and felt sluggish). Into first only at a crawl, where second already has all the grip can take
     const downTo = c.gear > 1 ? (wr * GEARS[c.gear - 2]) / GEARS[c.gear - 1] : 1e9;
-    if (c.shiftT <= 0) { if (wr > 6700 && c.gear < GEARS.length) { c.gear++; c.shiftT = 0.2; } else if (downTo < (c.gear === 2 ? 4450 : 6000)) { c.gear--; c.shiftT = 0.1; } }
+    if (c.shiftT <= 0) { if (wr > 6700 && c.gear < GEARS.length) { c.gear++; c.shiftT = K.shift; } else if (downTo < (c.gear === 2 ? 4450 : 6000)) { c.gear--; c.shiftT = K.shift / 2; } }
     wr = vabs * GEARS[c.gear - 1] * RPM_K;
     rpm = Math.max(IDLE, wr);
     if (c.gear === 1 && wr < 3000) rpm = Math.max(rpm, IDLE + thr * 2600);
@@ -5319,11 +5355,11 @@ function stepCar(c, dt) {
   let Fx, Fz, tau, Ff = 0, Fl = 0;
   if (c.grounded) {
     // weight shifts to the back when accelerating and to the front when braking
-    const fd = SURF.down * speed * speed, press = bankPress(c, sy, cy); // downforce presses the tyres harder into the road at speed (and banking, cornering into it)
+    const fd = K.down * speed * speed, press = bankPress(c, sy, cy); // downforce presses the tyres harder into the road at speed (and banking, cornering into it)
     const Nf = (Math.max(0.15 * P.m * G, (P.m * G * P.b - P.m * c.ax * P.h) / L) + fd * 0.45) * press;
     const Nr = (Math.max(0.15 * P.m * G, (P.m * G * P.a + P.m * c.ax * P.h) / L) + fd * 0.55) * press;
     const muF = mu * (1 - 0.22 * c.dmg), muR = mu * P.muR; // bent front suspension: up to 22% less grip for turning
-    const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * SURF.brake * P.m * G;
+    const sgn = vf >= 0 ? 1 : -1, lowK = Math.min(1, vabs / 0.6), brakeF = brakeAmt * K.brake * P.m * G;
     // a rival brakes the front wheels to the limit of their grip and no further (as a driver does by feel, or ABS): the same
     // stopping power, without locking them, which wears the tyres and screeches (braking firmly, full pedal asks 40% past it).
     // Only the front: held back with them, the rear brakes, set well short of their grip anyway, lost some of their part, and
@@ -5335,18 +5371,20 @@ function stepCar(c, dt) {
     // touch of steering spun the car)
     const bF = Math.min(brakeFf * 0.75, 0.85 * muF * Nf) * sgn * lowK;
     const bR = Math.min(brakeF * 0.25, 0.6 * muR * Nr) * sgn * lowK;
+    // (the Roadster+ drives its front wheels too: a share of the pull goes to them, held to their grip like the rear's)
+    const dF = drive > 0 ? drive * K.front : 0, dR = drive - dF;
     let Fxr;
     if (c.in.hb) Fxr = -sgn * 0.8 * muR * Nr * lowK;
     else {
-      Fxr = drive - bR;
-      if (drive > 0) { Fxr = Math.min(Fxr, (c.assist ? 0.78 : 0.88) * muR * Nr); if (c.assist && Math.abs(c.slipR) > 0.14) Fxr *= 0.5; }
+      Fxr = dR - bR;
+      if (dR > 0) { Fxr = Math.min(Fxr, (c.assist ? 0.78 : 0.88) * muR * Nr); if (c.assist && Math.abs(c.slipR) > 0.14) Fxr *= 0.5; }
       Fxr = clamp(Fxr, -muR * Nr, muR * Nr);
     }
     // how much of the rear tyres' grip the power asks for, and of the front tyres' grip the brakes ask for: 1 is right at
     // the limit; above it the wheels would spin, or lock. (For the tyre wear, and the player's controller rumble)
-    c.spinR = drive > 0 && !c.in.hb ? (drive - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
+    c.spinR = dR > 0 && !c.in.hb ? (dR - bR) / ((c.assist ? 0.78 : 0.88) * muR * Nr) : 0;
     c.lockR = brakeAmt > 0.05 && vabs > 2 ? (brakeFf * 0.75) / (0.85 * muF * Nf) : 0;
-    const Fxf = -bF;
+    const Fxf = dF > 0 ? Math.min(dF, (c.assist ? 0.78 : 0.88) * muF * Nf) - bF : -bF;
     // each tyre has one budget of grip, shared between braking/driving and cornering
     const Df = Math.sqrt(Math.max(0, (muF * Nf) ** 2 - Fxf * Fxf));
     let Dr = Math.sqrt(Math.max(0, (muR * Nr) ** 2 - Fxr * Fxr)); if (c.in.hb) Dr *= 0.5;
@@ -5392,8 +5430,8 @@ function stepCar(c, dt) {
   const kk = 1 - Math.exp(-dt * 8);
   c.ax += ((c.grounded ? Ff / P.m : 0) - c.ax) * kk;
   c.alat += ((c.grounded ? Fl / P.m : 0) - c.alat) * kk;
-  // up and down: follow the ground, or fly when it drops away faster than gravity
-  c.vy -= G * dt; c.y += c.vy * dt;
+  // up and down: follow the ground, or fly when it drops away faster than gravity (and, on the Roadster+, its downforce)
+  c.vy -= (G + K.lift * speed * speed) * dt; c.y += c.vy * dt;
   const g1 = heightAt(c.x, c.z, c.idx), gRate = (g1 - c.gPrev) / dt; c.gPrev = g1;
   if (c.y <= g1) { const impact = gRate - c.vy; if (!c.grounded && impact > 3.5) onLand(c, impact); c.y = g1; c.vy = gRate; c.grounded = true; c.airT = 0; }
   // (on banking the car stays on the road: there the turn presses it into the slope, and crossing the slope the ground drops
@@ -5575,7 +5613,7 @@ function playerTarget(c, dt) {
   c.in.hb = hb;
   if (analog) c.steerIn += (st - c.steerIn) * (1 - Math.exp(-dt * 18));
   else c.steerIn = approach(c.steerIn, st, dt * (Math.abs(st) > 0.01 && Math.sign(st) === Math.sign(c.steerIn || st) ? 4.5 : 9));
-  const dmax = 0.56 / (1 + vabs / 18);
+  const dmax = Math.max(0.56 / (1 + vabs / 18), c.phy.steerMin); // (the Roadster+ keeps more lock at its speeds: see CAR_RP)
   // let go of the wheel and the front wheels line up with where the car is actually going (caster)
   const align = clamp(Math.atan2(vl + c.w * P.a, Math.max(vabs, 4)) * (vf >= 0 ? 1 : -1), -0.5, 0.5) * Math.min(1, vabs / 6);
   // steering assist (a phone): the stick asks for a turn, not a wheel angle. The front wheels point the way the front of the
@@ -5615,13 +5653,27 @@ function brakeHelp(c, v, h = BRAKE_HELP) {
   const i0 = c.idx, j = W(i0 + 1), tx = TX[j] - TX[i0], tz = TZ[j] - TZ[i0], tl = Math.hypot(tx, tz) || 1;
   if ((c.vx * tx + c.vz * tz) / tl < v * 0.7) return 0;
   const kmax = Math.min(N >> 1, Math.ceil((v * v) / (2 * 0.6 * SURF.decel) / DS) + 3), gw = Math.sqrt(tyreGrip(c));
+  // (the Roadster+: its own, much higher corner speeds, and its braking, stronger with the downforce at speed: reckoned at
+  // the speed halfway through the stop, on the low side)
+  const rp = c.phy === CAR_RP, prof = rp ? rpProfile() : PROFILE, K = CAR_RP;
   let need = 0;
   for (let k = 1; k <= kmax; k++) {
-    const i = W(i0 + k), vt = PROFILE[i] * h.k * gw; if (v <= vt) continue;
-    const d = Math.max(1, k * DS - 1.5), dec = Math.max(2, SURF.decel * 0.9 + G * GRADE[i]);
+    const i = W(i0 + k), vt = prof[i] * h.k * gw; if (v <= vt) continue;
+    const d = Math.max(1, k * DS - 1.5), dec = Math.max(2, SURF.decel * 0.9 * (rp ? K.mu * (1 + (0.4 * K.down * (v * v + vt * vt)) / (K.P.m * G)) : 1) + G * GRADE[i]);
     need = Math.max(need, (v * v - vt * vt) / (2 * d) / dec);
   }
   return clamp((need - h.from) / (h.full - h.from), 0, 1) * h.max;
+}
+// the Roadster+'s corner speeds along the racing line, for the brake assist: as cornerSpeeds works them out, with its grip
+// and downforce (the front tyres, carrying 52% of the turning, have 45% of the downforce), on 90% of its grip, about as far
+// under the limit as the standard car's (PROFILE: the rivals' speeds). At the full limit, the assist let it in a little too
+// fast at the chicane before the Eifel's finish: 6 m wide onto the pit lane's mouth
+let RP_PROFILE = null;
+function rpProfile() {
+  if (RP_PROFILE) return RP_PROFILE;
+  const K = CAR_RP, v = new Float32Array(N), KD = (0.45 * K.down) / (0.52 * K.P.m);
+  for (let i = 0; i < N; i++) { const m = LINE_C.mu[i] * K.mu * 0.9, den = Math.max(LINE_C.k[i], 1e-4) - m * (1 + BANKN[i]) * KD; v[i] = den <= 1e-5 ? 999 : Math.min(999, Math.sqrt((Math.max(0.1, m * (1 + BANKN[i]) + BANKH[i]) * G) / den)); }
+  return (RP_PROFILE = v);
 }
 // racecraft, by difficulty (Easy, Medium, Hard; Match races as Hard): how keen a rival is to go for a pass and to defend, how
 // much later it brakes when diving down the inside, how soon it reacts when the car ahead moves across to cover the side it
@@ -6389,8 +6441,9 @@ function completeLap(c) {
   const t = raceT - c.lapStart; c.lapStart = raceT; c.cp = 0; c.lastLap = t; traceEvent(c, 'lap', t);
   if (t < c.bestLap) c.bestLap = t;
   c.lap++;
-  if (c.isPlayer && matchOn && !mp) { store.set(MATCH.key(), MATCH.k); traceEvent(c, 'match', MATCH.k); } // (Match: the field's pace so far, for the next race here)
-  if (c.isPlayer && !c.auto && t > 20 && (bestEver == null || t < bestEver)) { bestEver = t; store.set(BEST_KEY, t); }
+  if (c.isPlayer && matchOn && !mp && c.phy !== CAR_RP) { store.set(MATCH.key(), MATCH.k); traceEvent(c, 'match', MATCH.k); } // (Match: the field's pace so far, for the next race here)
+  if (c.isPlayer && !c.auto && t > 20 && c.phy !== CAR_RP && (bestEver == null || t < bestEver)) { bestEver = t; store.set(BEST_KEY, t); }
+  if (c.isPlayer && !c.auto && t > 20 && c.phy === CAR_RP) { const b = store.get(BEST_KEY + '.crazy', null); if (!(b > 20) || t < b) store.set(BEST_KEY + '.crazy', t); } // (the Roadster+'s laps kept apart from your own)
   if (raceFuel) { const used = c.fuelLap0 - c.fuel; if (used > 0.004) c.fuelPerLap = c.fuelPerLap ? c.fuelPerLap * 0.5 + used * 0.5 : used; c.fuelLap0 = c.fuel; }
   if (raceWear) { const worn = c.tyre - c.tyreLap0; if (worn > 0.004) c.tyrePerLap = c.tyrePerLap ? c.tyrePerLap * 0.5 + worn * 0.5 : worn; c.tyreLap0 = c.tyre; }
   if (c.lap >= LAPS && !c.finished) {
@@ -6417,7 +6470,7 @@ function completeLap(c) {
 const MATCH = { k: 1, hold: 0, gap: null, trend: 0, key: () => 'windvale.match.' + TRACK.id };
 function matchReset() { MATCH.k = clamp(+store.get(MATCH.key(), 1) || 1, 0.92, 1.1); MATCH.hold = 0; MATCH.gap = null; MATCH.trend = 0; }
 function matchStep(dt) {
-  if (!matchOn || mp || state !== 'race' || !player || player.finished || raceT < 20 || dt <= 0) return;
+  if (!matchOn || mp || state !== 'race' || !player || player.finished || raceT < 20 || dt <= 0 || player.phy === CAR_RP) return; // (not learnt from the Roadster+)
   const P = player, me = along(P), vP = Math.max(Math.hypot(P.vx, P.vz), 15);
   let ahead = 1e9, behind = 1e9;
   for (const c of cars) { if (c === P || c.inPit || c.finished) continue; const d = along(c) - me; if (d > 0) ahead = Math.min(ahead, d / vP); else behind = Math.min(behind, -d / Math.max(Math.hypot(c.vx, c.vz), 15)); }
@@ -7228,7 +7281,7 @@ function togglePause(forceOn) {
   if (state === 'race' || state === 'countdown') { pausedFrom = state; state = 'paused'; setPauseText(false); $('pause').hidden = false; SFX.ctx?.suspend(); }
 }
 // each track card shows your best lap there in the weather picked
-function updateMenuBest() { cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather), null); e.querySelector('.tbest').textContent = t != null ? `Your best lap: ${fmt(t)}` : 'No best lap yet'; }); }
+function updateMenuBest() { const rp = myLook === 'rplus'; cardEls.forEach((e, k) => { const t = store.get(bestKey(cardIds[k], selWeather) + (rp ? '.crazy' : ''), null); e.querySelector('.tbest').textContent = t != null ? `${rp ? 'Roadster+ best' : 'Your best lap'}: ${fmt(t)}` : 'No best lap yet'; }); } // (with the Roadster+ picked: its own best laps)
 function showResults() {
   const order = ranked(), place = order.indexOf(player) + 1; traceUI();
   setText('resTitle', place === 1 ? 'You won the rally' : `You finished ${place}${suffix(place)}`);
@@ -7293,11 +7346,12 @@ LENS.forEach((k) => $('len-' + k).addEventListener('click', () => setRaceLen(k))
 // friends on everyone's screen (sent to the host, who passes everyone's pick round with the start of each race)
 const showLook = () => { for (const k of CAR_LOOKS) for (const pre of ['car-', 'lbcar-']) $(pre + k).setAttribute('aria-checked', String(k === myLook)); };
 function setMyLook(v) {
-  myLook = cleanLook(v); store.set('windvale.car', myLook); showLook();
+  myLook = cleanLook(v); store.set('windvale.car', myLook); showLook(); updateMenuBest();
   if (state === 'menu' || state === 'lobby' || state === 'loading') setCarLook(player, myLook);
   if (mp?.role === 'guest') send({ t: 'look', look: myLook }); else if (mp) mp.looks[0] = myLook;
 }
 for (const k of CAR_LOOKS) for (const pre of ['car-', 'lbcar-']) $(pre + k).addEventListener('click', () => setMyLook(k));
+if (CRAZY) for (const pre of ['car-', 'lbcar-']) $(pre + 'rplus').hidden = false; // (the Roadster+ shows only with ?crazy)
 showLook();
 function pageFor(id, wx, note) {
   const q = new URLSearchParams(location.search); q.delete('go'); q.delete('friends');
@@ -8152,12 +8206,12 @@ function takeMate(d) {
 function applyPack(c, a, lag) {
   const n = c.net;
   n.x = clamp(a[1], -HALF, HALF); n.y = clamp(a[2], -100, 400); n.z = clamp(a[3], -HALF, HALF); n.yaw = a[4];
-  n.vx = clamp(a[5], -90, 90); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -90, 90); n.w = clamp(a[8], -12, 12);
+  n.vx = clamp(a[5], -120, 120); n.vy = clamp(a[6], -60, 60); n.vz = clamp(a[7], -120, 120); n.w = clamp(a[8], -12, 12); // (speeds up to 430 km/h: the Roadster+ tops 370)
   n.grounded = (a[18] & 1) !== 0; n.idx = W(a[21] | 0); n.at = simT;
   n.lag = lag;
   if (!n.has) { n.has = true; c.x = n.x; c.y = n.y; c.z = n.z; c.yaw = n.yaw; }
   c.steer = clamp(a[9], -0.7, 0.7); c.in.thr = clamp(a[10], 0, 1); c.in.brk = clamp(a[11], 0, 1); c.in.hb = a[12] === 1;
-  c.rpm = clamp(a[13], 0, 9000); c.gear = clamp(a[14] | 0, 1, GEARS.length); c.slipF = clamp(a[15], -2, 2); c.slipR = clamp(a[16], -2, 2); c.drive = clamp(a[17], -9000, 9000);
+  c.rpm = clamp(a[13], 0, 9000); c.gear = clamp(a[14] | 0, 1, CAR_RP.gears.length); c.slipF = clamp(a[15], -2, 2); c.slipR = clamp(a[16], -2, 2); c.drive = clamp(a[17], -9000, 9000);
   c.reverse = (a[18] & 2) !== 0; c.inPit = (a[18] & 8) !== 0; c.ghostT = (a[18] & 16) ? 0.2 : 0;
   c.lap = clamp(a[19] | 0, 0, LAPS); c.cp = clamp(a[20] | 0, 0, 3);
   if ((a[18] & 4) && !c.finished) { c.finished = true; c.finishTime = Math.max(0, a[22]); }
