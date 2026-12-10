@@ -425,6 +425,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
           <button type="button" role="radio" id="len-long" aria-checked="false">15</button>
         </div>
       </div>
+      <div class="optrow"><span class="optlbl">Car</span>
+        <div class="seg pills" role="radiogroup" aria-label="Your car">
+          <button type="button" role="radio" id="car-buggy" aria-checked="true">Buggy</button>
+          <button type="button" role="radio" id="car-roadster" aria-checked="false">Roadster</button>
+          <button type="button" role="radio" id="car-bubble" aria-checked="false">Bubble</button>
+        </div>
+      </div>
     </div>
     <div class="actions"><button type="button" id="startBtn" class="cta" disabled>Building the valley…</button><button type="button" id="friendBtn" class="ghost" disabled>Race friends</button></div>
   </div>
@@ -513,6 +520,13 @@ kbd{font-family:var(--font-ui);font-weight:800;font-size:12px;background:rgba(24
         <div class="optrow"><span class="optlbl">Weather</span><div class="seg pills" role="radiogroup" aria-label="Weather for the next race" id="voteWx"></div></div>
       </div></div>
       <div class="optrow"><label class="optlbl" for="lbName">Your name</label><input id="lbName" class="field" maxlength="14" autocomplete="nickname" placeholder="Shown to the others"></div>
+      <div class="optrow"><span class="optlbl">Your car</span>
+        <div class="seg pills" role="radiogroup" aria-label="Your car">
+          <button type="button" role="radio" id="lbcar-buggy" aria-checked="true">Buggy</button>
+          <button type="button" role="radio" id="lbcar-roadster" aria-checked="false">Roadster</button>
+          <button type="button" role="radio" id="lbcar-bubble" aria-checked="false">Bubble</button>
+        </div>
+      </div>
       <div class="optrow" id="lbRivalsRow"><span class="optlbl">Computer rivals</span>
         <div class="seg pills" role="radiogroup" aria-label="Computer rivals">
           <button type="button" role="radio" id="rv0" aria-checked="false">None</button>
@@ -4652,53 +4666,460 @@ function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
   if (ol) m.add(new THREE.Mesh(g, OL_CAR));
   return m;
 }
-function buildCarMesh(s) {
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const mB = toon(s.body), mA = toon(s.accent), mD = toon(0x2a2d33), mM = toon(0xd5d9de), mH = toon(s.helmet), mL = new THREE.MeshBasicMaterial({ color: 0xfff1bf });
-  part(body, new THREE.BoxGeometry(1.62, 0.36, 3.3), mB, 0, 0.5, -0.05);
-  part(body, new THREE.BoxGeometry(1.25, 0.3, 1.05), mB, 0, 0.47, 1.95, 0.16);
-  part(body, new THREE.BoxGeometry(1.55, 0.16, 0.26), mD, 0, 0.36, 2.45);
-  part(body, new THREE.BoxGeometry(0.28, 0.32, 1.9), mA, 0.86, 0.52, -0.1);
-  part(body, new THREE.BoxGeometry(0.28, 0.32, 1.9), mA, -0.86, 0.52, -0.1);
-  part(body, new THREE.BoxGeometry(1.22, 0.5, 1.05), mB, 0, 0.9, -1.25);
-  part(body, new THREE.BoxGeometry(0.08, 0.42, 0.08), mD, 0.45, 1.27, -1.7, 0, 0, 0, false);
-  part(body, new THREE.BoxGeometry(0.08, 0.42, 0.08), mD, -0.45, 1.27, -1.7, 0, 0, 0, false);
-  part(body, new THREE.BoxGeometry(1.75, 0.07, 0.5), mA, 0, 1.49, -1.78);
-  const hoop = part(body, new THREE.TorusGeometry(0.52, 0.055, 6, 14, Math.PI), mD, 0, 0.74, -0.66); hoop.scale.y = 1.45;
-  part(body, new THREE.BoxGeometry(0.62, 0.7, 0.14), mD, 0, 0.98, -0.5, -0.15, 0, 0, false);
-  part(body, new THREE.CapsuleGeometry(0.27, 0.32, 4, 10), mA, 0, 1.05, -0.28);
-  part(body, new THREE.SphereGeometry(0.26, 16, 12), mH, 0, 1.55, -0.22);
-  part(body, new THREE.BoxGeometry(0.34, 0.12, 0.12), mD, 0, 1.56, 0.0, 0, 0, 0, false);
-  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), mA, 0.24, 1.12, 0.05, 1.2, 0, 0.25, false);
-  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), mA, -0.24, 1.12, 0.05, 1.2, 0, -0.25, false);
-  part(body, new THREE.TorusGeometry(0.17, 0.03, 5, 12), mD, 0, 1.08, 0.32, -0.5, 0, 0, false);
-  const scarf = new THREE.Group(); scarf.position.set(0, 1.32, -0.38); body.add(scarf);
-  part(scarf, new THREE.BoxGeometry(0.17, 0.025, 0.85), toon(s.scarf), 0.06, 0, -0.42);
-  for (const x of [0.42, -0.42]) part(body, new THREE.SphereGeometry(0.11, 10, 8), mL, x, 0.55, 2.38, 0, 0, 0, false);
-  const wheels = [];
-  for (const [x, z] of [[0.92, 1.2], [-0.92, 1.2], [0.92, -1.3], [-0.92, -1.3]]) {
-    const pivot = new THREE.Group(); pivot.position.set(x, P.rw, z); root.add(pivot);
-    const spin = new THREE.Group(); pivot.add(spin);
-    part(spin, new THREE.CylinderGeometry(P.rw, P.rw, 0.3, 18), mD, 0, 0, 0, 0, 0, Math.PI / 2);
-    part(spin, new THREE.CylinderGeometry(0.19, 0.19, 0.32, 8), mM, 0, 0, 0, 0, 0, Math.PI / 2, false);
-    part(spin, new THREE.BoxGeometry(0.33, 0.36, 0.07), mM, 0, 0, 0, 0, 0, 0, false);
-    wheels.push({ pivot, spin });
+// The cars' looks (December 2026). Three bodies to choose from, all drawn over the same car: only the look changes. The
+// wheels stand in the same places and are the same size, the body fits the same length and width, and the driver sits in the
+// same spot, so the driving, the bumps between cars and the in-car camera are exactly as they were. Everyone has the Buggy
+// unless they pick another in the menu; computer rivals always drive the Buggy.
+const CAR_LOOKS = ['buggy', 'roadster', 'bubble'];
+const cleanLook = (v) => (CAR_LOOKS.includes(v) ? v : 'buggy');
+let myLook = cleanLook(store.get('windvale.car', 'buggy')); // (your pick, kept on this device)
+const buildCarMesh = (() => {
+const WHEELS = [[0.92, 1.2], [-0.92, 1.2], [0.92, -1.3], [-0.92, -1.3]];
+// the ink outline's push-out direction at each corner: the average of the surface directions of every corner at that spot
+function addOnormal(g) {
+  const p = g.attributes.position, n = g.attributes.normal, map = new Map(), on = new Float32Array(p.count * 3), key = new Array(p.count);
+  for (let i = 0; i < p.count; i++) { const k = (key[i] = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`); let a = map.get(k); if (!a) map.set(k, (a = [0, 0, 0])); a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); }
+  for (let i = 0; i < p.count; i++) { const a = map.get(key[i]), l = Math.hypot(a[0], a[1], a[2]) || 1; on.set([a[0] / l, a[1] / l, a[2] / l], i * 3); }
+  g.setAttribute('onormal', new THREE.BufferAttribute(on, 3)); return g;
+}
+function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
+  if (ol) addOnormal(geo);
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; parent.add(m);
+  if (ol) m.add(new THREE.Mesh(geo, OL_CAR));
+  return m;
+}
+// ---- shape helpers ----
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const cyl = (r, h, seg = 18) => new THREE.CylinderGeometry(r, r, h, seg);
+// a box with rounded edges and correct smooth normals
+function roundBox(w, h, d, r, seg = 3) {
+  r = Math.min(r, w / 2, h / 2, d / 2) * 0.999;
+  const s = seg * 2 + 1, g = new THREE.BoxGeometry(1, 1, 1, s, s, s);
+  const p = g.attributes.position.array, nn = g.attributes.normal.array, half = 0.5 / s, v = new THREE.Vector3();
+  const bx = w / 2 - r, by = h / 2 - r, bz = d / 2 - r;
+  for (let i = 0; i < p.length; i += 3) {
+    v.set(p[i], p[i + 1], p[i + 2]); const sx = Math.sign(v.x), sy = Math.sign(v.y), sz = Math.sign(v.z);
+    v.x -= sx * half; v.y -= sy * half; v.z -= sz * half; v.normalize();
+    p[i] = bx * sx + v.x * r; p[i + 1] = by * sy + v.y * r; p[i + 2] = bz * sz + v.z * r;
+    nn[i] = v.x; nn[i + 1] = v.y; nn[i + 2] = v.z;
   }
-  return { root, body, wheels, scarf, paint: mB, paintBase: mB.color.clone() };
+  g.deleteAttribute('uv'); return g;
+}
+// a smooth body swept along the car's length through rounded cross-sections:
+// z: where along the car, w: half width, t/b: top and bottom heights, p: roundness (2 = oval, 5+ = boxy), pb: the same below the middle, x: centre offset
+const KEYS = ['z', 'w', 't', 'b', 'p', 'pb', 'x'];
+function interpKeys(keys, sub) {
+  const ks = keys.map((k) => ({ p: 2.6, x: 0, ...k })).map((k) => ({ pb: k.p, ...k })).sort((a, b) => a.z - b.z);
+  if (sub <= 1) return ks;
+  const S = [];
+  for (let i = 0; i < ks.length - 1; i++) {
+    const a = ks[Math.max(0, i - 1)], b = ks[i], c = ks[i + 1], d = ks[Math.min(ks.length - 1, i + 2)];
+    for (let j = 0; j < sub; j++) {
+      const u = j / sub, o = {};
+      for (const k of KEYS) {
+        if (k === 'z') { o.z = b.z + (c.z - b.z) * u; continue; }
+        const p0 = a[k], p1 = b[k], p2 = c[k], p3 = d[k];
+        o[k] = 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+      }
+      o.w = Math.max(0.004, o.w); if (o.t < o.b + 0.004) o.t = o.b + 0.004;
+      S.push(o);
+    }
+  }
+  S.push(ks[ks.length - 1]);
+  return S;
+}
+function secPt(s, a) {
+  const c = Math.cos(a), sn = Math.sin(a), e = 2 / (sn >= 0 ? s.p : s.pb);
+  const yc = (s.t + s.b) / 2, hh = (s.t - s.b) / 2;
+  return [s.x + s.w * Math.sign(c) * Math.pow(Math.abs(c), e), yc + hh * Math.sign(sn) * Math.pow(Math.abs(sn), e)];
+}
+function loft(keys, { around = 24, sub = 3, cap = true } = {}) {
+  const S = interpKeys(keys, sub), n = around, pos = [], idx = [];
+  for (const s of S) for (let k = 0; k < n; k++) { const [x, y] = secPt(s, (k / n) * Math.PI * 2); pos.push(x, y, s.z); }
+  for (let i = 0; i < S.length - 1; i++) for (let k = 0; k < n; k++) {
+    const a = i * n + k, b = i * n + ((k + 1) % n), c = (i + 1) * n + ((k + 1) % n), d = (i + 1) * n + k;
+    idx.push(a, b, c, a, c, d);
+  }
+  if (cap) {
+    const s0 = S[0], s1 = S[S.length - 1], c0 = pos.length / 3, c1 = c0 + 1, last = (S.length - 1) * n;
+    pos.push(s0.x, (s0.t + s0.b) / 2, s0.z, s1.x, (s1.t + s1.b) / 2, s1.z);
+    for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; idx.push(c0, k2, k, c1, last + k, last + k2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  g.userData.S = S; return g;
+}
+function secAt(S, z) {
+  if (z <= S[0].z) return S[0]; if (z >= S[S.length - 1].z) return S[S.length - 1];
+  let i = 0; while (S[i + 1].z < z) i++;
+  const a = S[i], b = S[i + 1], u = (z - a.z) / (b.z - a.z || 1), o = {};
+  for (const k of KEYS) o[k] = a[k] + (b[k] - a[k]) * u; return o;
+}
+function topAt(s, x) { const r = Math.min(1, Math.abs(x - s.x) / s.w); return (s.t + s.b) / 2 + ((s.t - s.b) / 2) * Math.pow(1 - Math.pow(r, s.p), 1 / s.p); }
+function sideAt(s, y, sd) { const yc = (s.t + s.b) / 2, hh = (s.t - s.b) / 2, r = Math.max(-1, Math.min(1, (y - yc) / hh)), p = r >= 0 ? s.p : s.pb; return s.x + sd * s.w * Math.pow(1 - Math.pow(Math.abs(r), p), 1 / p); }
+// a thin stripe lying along the top of a body
+function band(geo, x, w, z0, z1, lift = 0.007, thick = 0.03) {
+  const S = geo.userData.S.filter((s) => s.z >= z0 && s.z <= z1);
+  return loft(S.map((s) => { const y = topAt(s, x); return { z: s.z, w, t: y + lift, b: y - thick, x, p: 8, pb: 8 }; }), { around: 10, sub: 1 });
+}
+// an oval patch lying on top of a body (the dark cockpit opening), and a rim tube around it
+function topPatch(geo, xc, zc, rx, rz, lift = 0.012, rings = 5, n = 28) {
+  const S = geo.userData.S, pos = [], idx = [];
+  const at = (u, a) => { const x = xc + u * rx * Math.cos(a), z = zc + u * rz * Math.sin(a); return [x, topAt(secAt(S, z), x) + lift, z]; };
+  pos.push(...at(0, 0));
+  for (let j = 1; j <= rings; j++) for (let k = 0; k < n; k++) pos.push(...at(j / rings, (k / n) * Math.PI * 2));
+  for (let k = 0; k < n; k++) idx.push(0, 1 + ((k + 1) % n), 1 + k);
+  for (let j = 1; j < rings; j++) for (let k = 0; k < n; k++) {
+    const A = 1 + (j - 1) * n + k, B = 1 + (j - 1) * n + ((k + 1) % n), C = 1 + j * n + ((k + 1) % n), D = 1 + j * n + k;
+    idx.push(A, B, C, A, C, D);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function topRim(geo, xc, zc, rx, rz, r, lift = 0.012) {
+  const S = geo.userData.S, pts = [];
+  for (let k = 0; k < 36; k++) { const a = (k / 36) * Math.PI * 2, x = xc + rx * Math.cos(a), z = zc + rz * Math.sin(a); pts.push(V(x, topAt(secAt(S, z), x) + lift + r * 0.4, z)); }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 48, r, 6, true);
+}
+// a square patch hugging the side of a body, for number discs and plates
+function sidePatch(geo, sd, zc, yc, hw, hh, lift = 0.006, nz = 6, ny = 6) {
+  const S = geo.userData.S, pos = [], uv = [], idx = [];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nz; i++) {
+    const z = zc - hw + (2 * hw * i) / nz, y = yc - hh + (2 * hh * j) / ny;
+    pos.push(sideAt(secAt(S, z), y, sd) + sd * lift, y, z); uv.push(sd > 0 ? 1 - i / nz : i / nz, j / ny);
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nz; i++) { const a = j * (nz + 1) + i, b = a + 1, c = a + nz + 2, d = a + nz + 1; idx.push(a, b, c, a, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function tube(pts, r, { seg = 32, rs = 6, closed = false } = {}) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), seg, r, rs, closed); }
+// straight tubes with rounded bends (roll cages, bumpers)
+function poly(pts, r, rad = 0.1, rs = 8) {
+  const path = new THREE.CurvePath(); let prev = pts[0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const A = pts[i - 1], B = pts[i], C = pts[i + 1], d1 = B.clone().sub(A), d2 = C.clone().sub(B);
+    const rr = Math.min(rad, d1.length() / 2, d2.length() / 2);
+    const p1 = B.clone().addScaledVector(d1.normalize(), -rr), p2 = B.clone().addScaledVector(d2.normalize(), rr);
+    if (prev.distanceTo(p1) > 1e-4) path.add(new THREE.LineCurve3(prev, p1));
+    path.add(new THREE.QuadraticBezierCurve3(p1, B, p2)); prev = p2;
+  }
+  path.add(new THREE.LineCurve3(prev, pts[pts.length - 1]));
+  return new THREE.TubeGeometry(path, Math.max(8, Math.ceil(path.getLength() / 0.025)), r, rs, false);
+}
+function ring(rx, ry, r, n = 40) { const pts = []; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; pts.push(V(Math.cos(a) * rx, Math.sin(a) * ry, 0)); } return tube(pts, r, { seg: 56, closed: true }); }
+// a tyre with rounded shoulders, turning about x
+function tyreGeo(R, W, rim = 0.62, round = 0.4, seg = 26) {
+  const ri = R * rim, hw = W / 2, c = Math.min(hw, R - ri) * round, pts = [], v2 = (x, y) => new THREE.Vector2(x, y);
+  pts.push(v2(ri, -hw * 0.86), v2((ri + R - c) / 2, -hw * 0.99), v2(R - c, -hw));
+  for (let k = 1; k <= 3; k++) { const a = -Math.PI / 2 + (k / 3) * (Math.PI / 2); pts.push(v2(R - c + Math.cos(a) * c, -hw + c + Math.sin(a) * c)); }
+  for (let k = 1; k <= 3; k++) { const a = (k / 3) * (Math.PI / 2); pts.push(v2(R - c + Math.cos(a) * c, hw - c + Math.sin(a) * c)); }
+  pts.push(v2((ri + R - c) / 2, hw * 0.99), v2(ri, hw * 0.86));
+  const g = new THREE.LatheGeometry(pts, seg); g.rotateZ(Math.PI / 2); return g;
+}
+// a wing seen side-on as an aerofoil, spanning across the car
+function wingGeo(span, chord, thick) {
+  const sh = new THREE.Shape();
+  sh.moveTo(chord / 2, 0);
+  sh.bezierCurveTo(chord / 2, thick * 0.9, chord * 0.1, thick, -chord / 2, thick * 0.3);
+  sh.lineTo(-chord / 2, thick * 0.05);
+  sh.bezierCurveTo(chord * 0.1, -thick * 0.15, chord / 2, -thick * 0.45, chord / 2, 0);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: span, bevelEnabled: false, curveSegments: 12 });
+  g.translate(0, 0, -span / 2); g.rotateY(-Math.PI / 2); return g;
+}
+// race numbers: a disc or a plate drawn on a little canvas
+const texCache = new Map();
+function numberMat(num, plate = false) {
+  const key = num + (plate ? 'p' : 'r'); if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement('canvas'); c.width = plate ? 192 : 128; c.height = 128; const x = c.getContext('2d');
+  if (plate) { x.fillStyle = '#22262b'; x.beginPath(); x.roundRect(2, 14, 188, 100, 18); x.fill(); x.fillStyle = '#fbf6e8'; x.beginPath(); x.roundRect(8, 20, 176, 88, 13); x.fill(); }
+  else { x.fillStyle = '#22262b'; x.beginPath(); x.arc(64, 64, 63, 0, 7); x.fill(); x.fillStyle = '#fbf6e8'; x.beginPath(); x.arc(64, 64, 55, 0, 7); x.fill(); }
+  x.fillStyle = '#22262b'; x.font = 'bold 80px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(num), c.width / 2, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.MeshToonMaterial({ map: t, gradientMap: gradTex, alphaTest: 0.5, transparent: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+  texCache.set(key, m); return m;
+}
+function decal(parent, geo, mat) { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; parent.add(m); return m; }
+
+// ---- pieces every car shares ----
+function mats(s) {
+  return {
+    B: toon(s.body), A: toon(s.accent), H: toon(s.helmet), S: toon(s.scarf),
+    D: toon(0x2a2d33), M: toon(0xd5d9de), T: toon(0x2f3238), G: toon(0x4a4f57), V: toon(0x1f2a33), C: toon(0xe6e9ec),
+    L: new THREE.MeshBasicMaterial({ color: 0xfff1bf }), R: new THREE.MeshBasicMaterial({ color: 0xff6b5b }),
+    Glass: toon(0xcdeaf2, { transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }),
+  };
+}
+function makeWheels(root, build) {
+  return WHEELS.map(([x, z]) => {
+    const pivot = new THREE.Group(); pivot.position.set(x, P.rw, z); root.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin); build(spin, Math.sign(x), z > 0);
+    return { pivot, spin };
+  });
+}
+function driver(body, s, m) {
+  part(body, new THREE.CapsuleGeometry(0.27, 0.32, 6, 14), m.A, 0, 1.05, -0.28);
+  const hy = 1.55, hz = -0.22;
+  part(body, new THREE.SphereGeometry(0.26, 24, 16), m.H, 0, hy, hz);
+  part(body, new THREE.SphereGeometry(0.27, 24, 8, Math.PI / 2 - 0.8, 1.6, 1.3, 0.46), m.V, 0, hy, hz, 0, 0, 0, false);
+  part(body, new THREE.TorusGeometry(0.264, 0.034, 6, 24, Math.PI * 0.76), m.A, 0, hy, hz, 0, Math.PI / 2, 0, false);
+  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 8), m.A, 0.24, 1.12, 0.05, 1.2, 0, 0.25, false);
+  part(body, new THREE.CapsuleGeometry(0.07, 0.42, 3, 8), m.A, -0.24, 1.12, 0.05, 1.2, 0, -0.25, false);
+  for (const sd of [1, -1]) part(body, new THREE.SphereGeometry(0.075, 12, 8), m.D, sd * 0.155, 1.1, 0.29, 0, 0, 0, false);
+  part(body, new THREE.TorusGeometry(0.17, 0.03, 6, 18), m.D, 0, 1.08, 0.32, -0.5, 0, 0, false);
+  part(body, new THREE.TorusGeometry(0.2, 0.06, 8, 20), m.S, 0, 1.31, -0.27, Math.PI / 2, 0, 0, false);
+  const scarf = new THREE.Group(); scarf.position.set(0, 1.32, -0.38); body.add(scarf);
+  part(scarf, roundBox(0.18, 0.03, 0.85, 0.013, 1), m.S, 0.06, 0, -0.42);
+  part(scarf, roundBox(0.14, 0.03, 0.58, 0.013, 1), m.S, -0.07, -0.03, -0.28, 0, -0.14, 0);
+  return scarf;
+}
+const done = (root, body, wheels, scarf, paint) => ({ root, body, wheels, scarf, paint, paintBase: paint.color.clone() });
+
+// ---- Buggy: an open single-seater with side pods, a headrest fairing and a rear wing ----
+function buildBuggy(s) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const m = mats(s);
+  const tub = loft([
+    { z: -2.06, w: 0.30, t: 0.62, b: 0.40, p: 2.6 },
+    { z: -1.96, w: 0.48, t: 0.70, b: 0.30, p: 3 },
+    { z: -1.60, w: 0.56, t: 0.74, b: 0.26, p: 3.4, pb: 6 },
+    { z: -0.90, w: 0.64, t: 0.76, b: 0.24, p: 3.6, pb: 6 },
+    { z: 0.20, w: 0.66, t: 0.78, b: 0.24, p: 3.6, pb: 6 },
+    { z: 0.90, w: 0.60, t: 0.74, b: 0.24, p: 3.4, pb: 6 },
+    { z: 1.70, w: 0.54, t: 0.63, b: 0.25, p: 3.2, pb: 6 },
+    { z: 2.30, w: 0.48, t: 0.53, b: 0.28, p: 3, pb: 5 },
+    { z: 2.50, w: 0.30, t: 0.47, b: 0.32, p: 2.6 },
+  ], { around: 30 });
+  part(body, tub, m.B, 0, 0, 0);
+  for (const x of [0.12, -0.12]) part(body, band(tub, x, 0.045, 0.75, 2.46), m.A, 0, 0, 0, false);
+  part(body, topPatch(tub, 0, -0.1, 0.42, 0.62), m.D, 0, 0, 0, 0, 0, 0, false);
+  part(body, topRim(tub, 0, -0.1, 0.44, 0.64, 0.045), m.G, 0, 0, 0);
+  // side pods with radiator mouths and race numbers
+  for (const sd of [1, -1]) {
+    const pod = loft([
+      { z: -0.94, w: 0.08, t: 0.60, b: 0.38, x: sd * 0.72, p: 2.6 },
+      { z: -0.84, w: 0.15, t: 0.68, b: 0.29, x: sd * 0.78, p: 3.2 },
+      { z: 0.30, w: 0.17, t: 0.72, b: 0.27, x: sd * 0.80, p: 3.4 },
+      { z: 0.74, w: 0.15, t: 0.70, b: 0.29, x: sd * 0.79, p: 3.2 },
+      { z: 0.82, w: 0.11, t: 0.66, b: 0.33, x: sd * 0.78, p: 2.8 },
+    ], { around: 20 });
+    part(body, pod, m.A, 0, 0, 0);
+    part(body, roundBox(0.17, 0.2, 0.05, 0.02, 2), m.D, sd * 0.785, 0.5, 0.815, 0, 0, 0, false);
+    decal(body, sidePatch(pod, sd, -0.1, 0.5, 0.15, 0.15), numberMat(s.num));
+  }
+  // headrest fairing running back into the engine cover
+  const fair = loft([
+    { z: -2.02, w: 0.14, t: 0.78, b: 0.62, p: 2.4 },
+    { z: -1.86, w: 0.30, t: 0.92, b: 0.60, p: 2.6 },
+    { z: -1.20, w: 0.36, t: 1.02, b: 0.60, p: 2.8 },
+    { z: -0.72, w: 0.30, t: 1.16, b: 0.62, p: 2.6 },
+    { z: -0.55, w: 0.22, t: 1.18, b: 0.70, p: 2.2 },
+    { z: -0.48, w: 0.07, t: 1.08, b: 0.88, p: 2 },
+  ]);
+  part(body, fair, m.B, 0, 0, 0);
+  part(body, band(fair, 0, 0.05, -1.95, -0.6), m.A, 0, 0, 0, false);
+  part(body, tube([V(-0.46, 0.76, -0.66), V(-0.45, 1.22, -0.66), V(-0.28, 1.47, -0.66), V(0, 1.53, -0.66), V(0.28, 1.47, -0.66), V(0.45, 1.22, -0.66), V(0.46, 0.76, -0.66)], 0.045), m.G, 0, 0, 0);
+  // rear wing
+  part(body, wingGeo(1.70, 0.50, 0.085), m.A, 0, 1.44, -1.80, 0.12, 0, 0);
+  for (const sd of [1, -1]) {
+    part(body, roundBox(0.03, 0.26, 0.50, 0.012, 2), m.G, sd * 0.865, 1.42, -1.81);
+    part(body, roundBox(0.045, 0.50, 0.11, 0.02, 2), m.G, sd * 0.24, 1.19, -1.72, -0.25, 0, 0);
+  }
+  for (const x of [0.17, -0.17]) { part(body, cyl(0.055, 0.26, 14), m.M, x, 0.47, -2.06, Math.PI / 2, 0, 0, false); part(body, new THREE.CircleGeometry(0.04, 12), m.D, x, 0.47, -2.192, 0, Math.PI, 0, false); }
+  // nose: splitter, small grille and two lamps
+  part(body, roundBox(1.16, 0.04, 0.30, 0.015, 2), m.D, 0, 0.275, 2.36);
+  const gr = part(body, new THREE.SphereGeometry(1, 20, 10), m.D, 0, 0.385, 2.49, 0, 0, 0, false); gr.scale.set(0.17, 0.045, 0.03);
+  for (const sd of [1, -1]) {
+    const l = part(body, new THREE.SphereGeometry(0.08, 16, 10), m.L, sd * 0.31, 0.45, 2.41, 0, 0, 0, false); l.scale.set(1, 0.72, 0.6);
+    part(body, new THREE.TorusGeometry(0.082, 0.016, 6, 20), m.G, sd * 0.31, 0.45, 2.425, 0, sd * 0.35, 0, false).scale.set(1, 0.72, 1);
+  }
+  const scarf = driver(body, s, m);
+  const wheels = makeWheels(root, (spin, sd) => {
+    const W = 0.30;
+    part(spin, tyreGeo(P.rw, W, 0.62, 0.4), m.T, 0, 0, 0);
+    part(spin, cyl(0.21, W * 0.8, 22), m.G, 0, 0, 0, 0, 0, Math.PI / 2, false);
+    part(spin, new THREE.TorusGeometry(0.205, 0.016, 6, 28), m.M, sd * (W / 2 - 0.02), 0, 0, 0, Math.PI / 2, 0, false);
+    const sp = []; for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; sp.push([roundBox(0.03, 0.17, 0.065, 0.012, 1), M4(sd * (W / 2 - 0.025), Math.cos(a) * 0.11, Math.sin(a) * 0.11, 1, 1, 1, a, 0, 0)]); }
+    part(spin, merge(sp), m.M, 0, 0, 0, 0, 0, 0, false);
+    part(spin, cyl(0.055, 0.05, 14), m.A, sd * (W / 2 - 0.02), 0, 0, 0, 0, Math.PI / 2, false);
+  });
+  return done(root, body, wheels, scarf, m.B);
+}
+
+// ---- Roadster: a low open sports car with curved wings over the wheels ----
+function buildRoadster(s) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const m = mats(s);
+  const core = loft([
+    { z: -2.08, w: 0.40, t: 0.68, b: 0.36, p: 3 },
+    { z: -1.95, w: 0.56, t: 0.80, b: 0.28, p: 3.4, pb: 5 },
+    { z: -1.20, w: 0.62, t: 0.84, b: 0.24, p: 3.6, pb: 6 },
+    { z: 0.00, w: 0.64, t: 0.82, b: 0.24, p: 3.6, pb: 6 },
+    { z: 1.00, w: 0.62, t: 0.76, b: 0.24, p: 3.4, pb: 6 },
+    { z: 1.90, w: 0.62, t: 0.62, b: 0.25, p: 3.2, pb: 5 },
+    { z: 2.38, w: 0.58, t: 0.51, b: 0.28, p: 3 },
+    { z: 2.52, w: 0.40, t: 0.45, b: 0.31, p: 2.6 },
+  ], { around: 32 });
+  part(body, core, m.B, 0, 0, 0);
+  for (const sd of [1, -1]) {
+    const F = (z, t, b, w = 0.27) => ({ z, w, t, b, x: sd * 0.80, p: 2.6, pb: 3 });
+    const fender = loft([
+      F(-2.02, 0.74, 0.42, 0.14), F(-1.92, 0.80, 0.30, 0.24),
+      F(-1.76, 0.84, 0.30), F(-1.70, 0.86, 0.50), F(-1.58, 0.88, 0.66), F(-1.45, 0.89, 0.74), F(-1.30, 0.90, 0.77), F(-1.15, 0.89, 0.74), F(-1.02, 0.88, 0.66), F(-0.90, 0.86, 0.50), F(-0.84, 0.84, 0.30),
+      F(-0.40, 0.79, 0.28), F(0.40, 0.77, 0.28),
+      F(0.74, 0.80, 0.30), F(0.80, 0.82, 0.50), F(0.92, 0.84, 0.66), F(1.05, 0.85, 0.74), F(1.20, 0.86, 0.77), F(1.35, 0.85, 0.74), F(1.48, 0.83, 0.66), F(1.60, 0.80, 0.50), F(1.66, 0.77, 0.30),
+      F(2.10, 0.66, 0.30, 0.25), F(2.36, 0.58, 0.32, 0.20), F(2.46, 0.53, 0.36, 0.10),
+    ], { around: 26, sub: 2 });
+    part(body, fender, m.B, 0, 0, 0);
+    decal(body, sidePatch(fender, sd, -0.15, 0.53, 0.15, 0.15), numberMat(s.num));
+    // covered headlamps in the wings, round tail lamps
+    part(body, new THREE.SphereGeometry(0.085, 16, 12), m.L, sd * 0.80, 0.585, 2.13, 0, 0, 0, false);
+    const dome = part(body, new THREE.SphereGeometry(0.12, 18, 12), m.Glass, sd * 0.80, 0.585, 2.12, 0, 0, 0, false); dome.scale.set(1, 0.8, 1.1);
+    part(body, new THREE.CircleGeometry(0.065, 18), m.R, sd * 0.80, 0.62, -2.035, 0, Math.PI, 0, false);
+  }
+  for (const x of [0.1, -0.1]) part(body, band(core, x, 0.05, 0.62, 2.5), m.A, 0, 0, 0, false);
+  // cockpit, wrap-around screen and headrest fairing
+  part(body, topPatch(core, 0, -0.22, 0.42, 0.58), m.D, 0, 0, 0, 0, 0, 0, false);
+  part(body, topRim(core, 0, -0.22, 0.44, 0.60, 0.035), m.D, 0, 0, 0);
+  part(body, new THREE.CylinderGeometry(0.56, 0.56, 0.22, 28, 1, true, -0.95, 1.9), m.Glass, 0, 0.93, -0.03, 0, 0, 0, false);
+  { const pts = []; for (let k = 0; k <= 20; k++) { const a = -0.95 + (k / 20) * 1.9; pts.push(V(Math.sin(a) * 0.56, 1.04, -0.03 + Math.cos(a) * 0.56)); } part(body, tube(pts, 0.014, { seg: 40 }), m.C, 0, 0, 0, 0, 0, 0, false); }
+  const fair = loft([
+    { z: -2.00, w: 0.10, t: 0.82, b: 0.70, p: 2 },
+    { z: -1.80, w: 0.22, t: 0.92, b: 0.70, p: 2.2 },
+    { z: -1.10, w: 0.26, t: 1.04, b: 0.72, p: 2.2 },
+    { z: -0.70, w: 0.25, t: 1.16, b: 0.74, p: 2.2 },
+    { z: -0.54, w: 0.19, t: 1.17, b: 0.80, p: 2 },
+    { z: -0.48, w: 0.06, t: 1.08, b: 0.92, p: 2 },
+  ]);
+  part(body, fair, m.B, 0, 0, 0);
+  for (const x of [0.07, -0.07]) part(body, band(fair, x, 0.035, -1.95, -0.58), m.A, 0, 0, 0, false);
+  // grille, bumper lip and twin exhausts
+  const gr = part(body, new THREE.SphereGeometry(1, 24, 12), m.D, 0, 0.37, 2.5, 0, 0, 0, false); gr.scale.set(0.2, 0.06, 0.04);
+  part(body, ring(0.21, 0.065, 0.014), m.C, 0, 0.37, 2.525);
+  for (const x of [0.13, -0.13]) { part(body, cyl(0.05, 0.2, 14), m.M, x, 0.36, -2.08, Math.PI / 2, 0, 0, false); part(body, new THREE.CircleGeometry(0.036, 12), m.D, x, 0.36, -2.182, 0, Math.PI, 0, false); }
+  const scarf = driver(body, s, m);
+  const wheels = makeWheels(root, (spin, sd) => {
+    const W = 0.28, f = sd * (W * 0.42);
+    part(spin, tyreGeo(P.rw, W, 0.66, 0.42), m.T, 0, 0, 0);
+    part(spin, cyl(0.222, W * 0.78, 24), m.G, 0, 0, 0, 0, 0, Math.PI / 2, false);
+    part(spin, new THREE.TorusGeometry(0.218, 0.014, 6, 28), m.M, f, 0, 0, 0, Math.PI / 2, 0, false);
+    const sp = []; for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; sp.push([roundBox(0.02, 0.165, 0.032, 0.01, 1), M4(sd * (W * 0.40), Math.cos(a) * 0.125, Math.sin(a) * 0.125, 1, 1, 1, a, 0, 0)]); }
+    part(spin, merge(sp), m.M, 0, 0, 0, 0, 0, 0, false);
+    part(spin, cyl(0.06, 0.05, 6), m.M, f, 0, 0, 0, 0, Math.PI / 2, false);
+  });
+  return done(root, body, wheels, scarf, m.B);
+}
+
+// ---- Bubble: a chubby car with round wings, white-wall tyres and chrome ----
+function buildBubble(s) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const m = mats(s);
+  const shell = loft([
+    { z: -2.02, w: 0.30, t: 0.78, b: 0.40, p: 2.2 },
+    { z: -1.86, w: 0.56, t: 0.92, b: 0.28, p: 2.4, pb: 3 },
+    { z: -1.10, w: 0.70, t: 0.98, b: 0.26, p: 2.6, pb: 3.4 },
+    { z: 0.00, w: 0.72, t: 0.93, b: 0.26, p: 2.6, pb: 3.4 },
+    { z: 1.10, w: 0.68, t: 0.87, b: 0.26, p: 2.6, pb: 3.4 },
+    { z: 1.85, w: 0.58, t: 0.77, b: 0.28, p: 2.4, pb: 3 },
+    { z: 2.20, w: 0.38, t: 0.65, b: 0.34, p: 2.2 },
+    { z: 2.30, w: 0.12, t: 0.55, b: 0.44, p: 2 },
+  ], { around: 32 });
+  part(body, shell, m.B, 0, 0, 0);
+  for (const [x, z] of WHEELS) {
+    const sd = Math.sign(x), F = (dz, w, t, b) => ({ z: z + dz, w, t, b, x: sd * 0.90, p: 2.2, pb: 2.2 });
+    part(body, loft([
+      F(-0.60, 0.05, 0.56, 0.48), F(-0.52, 0.17, 0.70, 0.38), F(-0.42, 0.22, 0.82, 0.44), F(-0.30, 0.23, 0.90, 0.64),
+      F(-0.15, 0.23, 0.95, 0.75), F(0, 0.23, 0.96, 0.78), F(0.15, 0.23, 0.95, 0.75), F(0.30, 0.23, 0.90, 0.64),
+      F(0.42, 0.22, 0.82, 0.44), F(0.52, 0.17, 0.70, 0.38), F(0.60, 0.05, 0.56, 0.48),
+    ], { around: 22, sub: 2 }), m.B, 0, 0, 0);
+  }
+  for (const sd of [1, -1]) {
+    part(body, roundBox(0.22, 0.05, 1.32, 0.02, 2), m.D, sd * 0.84, 0.36, -0.05);
+    decal(body, sidePatch(shell, sd, -0.1, 0.6, 0.15, 0.15), numberMat(s.num));
+    // big round lamps on the front wings, small red ones at the back
+    part(body, new THREE.SphereGeometry(0.11, 18, 12), m.C, sd * 0.90, 0.88, 1.64);
+    part(body, new THREE.CircleGeometry(0.085, 20), m.L, sd * 0.90, 0.88, 1.742, 0, 0, 0, false);
+    part(body, new THREE.CircleGeometry(0.055, 16), m.R, sd * 0.32, 0.66, -2.0, 0, Math.PI, 0, false);
+  }
+  part(body, band(shell, 0, 0.09, 0.62, 2.22), m.A, 0, 0, 0, false);
+  part(body, topPatch(shell, 0, -0.25, 0.44, 0.58), m.D, 0, 0, 0, 0, 0, 0, false);
+  part(body, topRim(shell, 0, -0.25, 0.46, 0.60, 0.055), m.A, 0, 0, 0);
+  // windscreen in a chrome frame
+  part(body, poly([V(-0.48, 0.86, 0.60), V(-0.48, 1.24, 0.51), V(0.48, 1.24, 0.51), V(0.48, 0.86, 0.60)], 0.026, 0.12), m.C, 0, 0, 0);
+  part(body, new THREE.PlaneGeometry(0.94, 0.38), m.Glass, 0, 1.05, 0.555, -0.23, 0, 0, false);
+  // grille, chrome bumpers, side exhaust
+  const gr = part(body, new THREE.SphereGeometry(1, 20, 10), m.D, 0, 0.47, 2.27, 0, 0, 0, false); gr.scale.set(0.12, 0.07, 0.04);
+  for (let k = -2; k <= 2; k++) part(body, roundBox(0.014, 0.12, 0.02, 0.006, 1), m.C, k * 0.045, 0.47, 2.30, 0, 0, 0, false);
+  part(body, tube([V(-0.62, 0.36, 2.16), V(-0.3, 0.36, 2.30), V(0.3, 0.36, 2.30), V(0.62, 0.36, 2.16)], 0.045, { seg: 40 }), m.C, 0, 0, 0);
+  part(body, tube([V(-0.58, 0.40, -1.92), V(-0.3, 0.40, -2.06), V(0.3, 0.40, -2.06), V(0.58, 0.40, -1.92)], 0.045, { seg: 40 }), m.C, 0, 0, 0);
+  part(body, cyl(0.045, 1.3, 14), m.C, 0.72, 0.33, -0.08, Math.PI / 2, 0, 0);
+  part(body, new THREE.CylinderGeometry(0.045, 0.08, 0.18, 16, 1, true), m.C, 0.72, 0.33, -0.81, -Math.PI / 2, 0, 0, false);
+  const scarf = driver(body, s, m);
+  const wheels = makeWheels(root, (spin, sd) => {
+    const W = 0.34, f = sd * (W * 0.4);
+    part(spin, tyreGeo(P.rw, W, 0.56, 0.75), m.T, 0, 0, 0);
+    part(spin, new THREE.TorusGeometry(0.248, 0.026, 6, 30), toon(0xf7f1e1), sd * (W / 2 - 0.014), 0, 0, 0, Math.PI / 2, 0, false);
+    part(spin, cyl(0.19, W * 0.8, 24), m.B, 0, 0, 0, 0, 0, Math.PI / 2, false);
+    part(spin, new THREE.SphereGeometry(0.105, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m.C, f, 0, 0, 0, 0, -sd * Math.PI / 2, false);
+    const d = []; for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2; d.push([new THREE.CylinderGeometry(0.022, 0.022, 0.01, 10), M4(f + sd * 0.004, Math.cos(a) * 0.15, Math.sin(a) * 0.15, 1, 1, 1, 0, 0, Math.PI / 2)]); }
+    part(spin, merge(d), m.D, 0, 0, 0, 0, 0, 0, false);
+  });
+  return done(root, body, wheels, scarf, m.B);
+}
+
+// ---- joining a car's pieces: each group's meshes become one mesh per material and one for all their ink outlines, so a car
+// costs the graphics card about thirty draws instead of over a hundred ----
+function bake(geo, mtx, outline) {
+  const g = geo.clone();
+  g.applyMatrix4(mtx);
+  if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+  if (outline) { const nm = new THREE.Matrix3().getNormalMatrix(mtx), a = g.attributes.onormal, v = new THREE.Vector3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix3(nm).normalize(); a.setXYZ(i, v.x, v.y, v.z); } }
+  else if (g.attributes.onormal) g.deleteAttribute('onormal');
+  return g;
+}
+function join(list) {
+  const first = list[0].attributes, names = Object.keys(first).filter((n) => list.every((g) => g.attributes[n] && g.attributes[n].itemSize === first[n].itemSize));
+  const total = list.reduce((t, g) => t + g.attributes.position.count, 0), out = new THREE.BufferGeometry();
+  for (const n of names) { const sz = first[n].itemSize, arr = new Float32Array(total * sz); let o = 0; for (const g of list) { arr.set(g.attributes[n].array, o); o += g.attributes[n].count * sz; } out.setAttribute(n, new THREE.BufferAttribute(arr, sz)); }
+  const idx = new (total > 65535 ? Uint32Array : Uint16Array)(list.reduce((t, g) => t + g.index.count, 0)); let o = 0, base = 0;
+  for (const g of list) { const a = g.index.array; for (let i = 0; i < a.length; i++) idx[o + i] = a[i] + base; o += a.length; base += g.attributes.position.count; }
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+function collapse(group) {
+  const buckets = new Map(), ol = [];
+  for (const m of [...group.children]) {
+    if (!m.isMesh) continue;
+    m.updateMatrix();
+    const key = m.material.uuid + (m.castShadow ? '+' : '-');
+    if (!buckets.has(key)) buckets.set(key, { mat: m.material, cast: m.castShadow, list: [] });
+    buckets.get(key).list.push(bake(m.geometry, m.matrix, false));
+    for (const o of m.children) if (o.isMesh) { o.updateMatrix(); ol.push(bake(o.geometry, new THREE.Matrix4().multiplyMatrices(m.matrix, o.matrix), true)); }
+    group.remove(m);
+  }
+  for (const b of buckets.values()) { const mesh = new THREE.Mesh(join(b.list), b.mat); mesh.castShadow = b.cast; mesh.receiveShadow = true; group.add(mesh); }
+  if (ol.length) group.add(new THREE.Mesh(join(ol), OL_CAR));
+}
+return function buildCarMesh(s, look = 'buggy') {
+  const o = look === 'roadster' ? buildRoadster(s) : look === 'bubble' ? buildBubble(s) : buildBuggy(s);
+  collapse(o.body); collapse(o.scarf); for (const w of o.wheels) collapse(w.spin);
+  return o;
+};
+})();
+// give a car another look: its old model is taken away and a new one put where it stood (only between races)
+function setCarLook(c, look) {
+  look = cleanLook(look); if (c.look === look) return;
+  const old = c.mesh, mesh = buildCarMesh(c.spec, look);
+  mesh.root.position.copy(old.root.position); mesh.root.quaternion.copy(old.root.quaternion); mesh.root.visible = old.root.visible;
+  old.root.parent?.remove(old.root); old.root.traverse((o) => { if (o.isMesh && o.material !== OL_CAR) o.geometry.dispose(); });
+  scene.add(mesh.root); c.mesh = mesh; c.look = look; c.dmgShown = -1;
 }
 const SPECS = [
-  { name: 'Mira', body: 0x2a9d8f, accent: 0xf1f5e9, helmet: 0x264653, scarf: 0xf4d35e, skill: 1.0, css: '#2a9d8f' },
-  { name: 'Tobin', body: 0xe9b44c, accent: 0x3d405b, helmet: 0x9b2226, scarf: 0xe76f51, skill: 0.97, css: '#e9b44c' },
-  { name: 'Sel', body: 0x8e6bbf, accent: 0xd8eef0, helmet: 0xf4a261, scarf: 0x9ad1d4, skill: 0.94, css: '#8e6bbf' },
-  { name: 'You', body: 0xe4572e, accent: 0xf6d77a, helmet: 0xfaf7ee, scarf: 0xf6d77a, skill: 0.92, css: '#e4572e', player: true },
-  { name: 'Bram', body: 0x3f7fd0, accent: 0xf4efe0, helmet: 0x2b2d42, scarf: 0xffd166, skill: 0.955, css: '#3f7fd0' },
-  { name: 'Juno', body: 0xe56b9f, accent: 0xfdf0d5, helmet: 0x3d2b56, scarf: 0x8ecae6, skill: 0.925, css: '#e56b9f' },
+  { name: 'Mira', num: 2, body: 0x2a9d8f, accent: 0xf1f5e9, helmet: 0x264653, scarf: 0xf4d35e, skill: 1.0, css: '#2a9d8f' },
+  { name: 'Tobin', num: 3, body: 0xe9b44c, accent: 0x3d405b, helmet: 0x9b2226, scarf: 0xe76f51, skill: 0.97, css: '#e9b44c' },
+  { name: 'Sel', num: 5, body: 0x8e6bbf, accent: 0xd8eef0, helmet: 0xf4a261, scarf: 0x9ad1d4, skill: 0.94, css: '#8e6bbf' },
+  { name: 'You', num: 1, body: 0xe4572e, accent: 0xf6d77a, helmet: 0xfaf7ee, scarf: 0xf6d77a, skill: 0.92, css: '#e4572e', player: true },
+  { name: 'Bram', num: 4, body: 0x3f7fd0, accent: 0xf4efe0, helmet: 0x2b2d42, scarf: 0xffd166, skill: 0.955, css: '#3f7fd0' },
+  { name: 'Juno', num: 6, body: 0xe56b9f, accent: 0xfdf0d5, helmet: 0x3d2b56, scarf: 0x8ecae6, skill: 0.925, css: '#e56b9f' },
 ];
 // every car that can appear; `cars` is the set racing right now (six, unless the host chose no computer rivals)
 const MARK = 5; // a timing mark every 5 track points (10 m): each car's race time there gives the gaps between cars
 const ALL = SPECS.map((s, id) => {
   const mesh = buildCarMesh(s); scene.add(mesh.root);
-  return { id, spec: s, name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
+  return { id, spec: s, look: 'buggy', name: s.name, isPlayer: !!s.player, human: !!s.player, remote: false, active: false, slot: null, mesh,
     net: { has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, w: 0, at: 0, grounded: true, idx: 0, q: 0 },
     x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, yaw: 0, w: 0, steer: 0, steerIn: 0, in: { thr: 0, brk: 0, hb: false },
     gear: 1, rpm: IDLE, shiftT: 0, reverse: false, revT: 0, drive: 0, assist: true,
@@ -4728,6 +5149,7 @@ function setRoster(seats, mySeat, rivals = true) {
   for (const c of ALL) {
     c.active = cars.includes(c); c.mesh.root.visible = c.active; c.skid.fill(null);
     c.isPlayer = c === player; c.human = people.includes(c); c.seat = c.human ? seats[people.indexOf(c)] : -1;
+    setCarLook(c, c.isPlayer ? myLook : c.human ? mp?.looks?.[c.seat] : 'buggy');
     c.remote = c.active && c !== player && (mySeat !== 0 || c.human);
     c.net.has = false; c.net.lag = 0; c.net.q = 0;
   }
@@ -6763,6 +7185,16 @@ function showLens() {
   cardEls.forEach((e, k) => { const m = e.querySelector('.tmeta'); const n = lapsFor(cardIds[k], raceLen); m.textContent = m.textContent.replace(/\d+ laps?$/, `${n} lap${n === 1 ? '' : 's'}`); });
 }
 LENS.forEach((k) => $('len-' + k).addEventListener('click', () => setRaceLen(k)));
+// your car's look, picked in the menu or the friends' lobby: shown at once on the grid behind the menu, and in races with
+// friends on everyone's screen (sent to the host, who passes everyone's pick round with the start of each race)
+const showLook = () => { for (const k of CAR_LOOKS) for (const pre of ['car-', 'lbcar-']) $(pre + k).setAttribute('aria-checked', String(k === myLook)); };
+function setMyLook(v) {
+  myLook = cleanLook(v); store.set('windvale.car', myLook); showLook();
+  if (state === 'menu' || state === 'lobby' || state === 'loading') setCarLook(player, myLook);
+  if (mp?.role === 'guest') send({ t: 'look', look: myLook }); else if (mp) mp.looks[0] = myLook;
+}
+for (const k of CAR_LOOKS) for (const pre of ['car-', 'lbcar-']) $(pre + k).addEventListener('click', () => setMyLook(k));
+showLook();
 function pageFor(id, wx, note) {
   const q = new URLSearchParams(location.search); q.delete('go'); q.delete('friends');
   if (id === 'wigeno') q.delete('track'); else q.set('track', TRACKS[id].url);
@@ -7009,7 +7441,7 @@ $('voteTr').addEventListener('click', (e) => { const b = e.target.closest('butto
 $('voteWx').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) castVote(myVote?.[0] ?? TRACK.id, b.dataset.v); });
 function newSession(role, code) {
   return { role, code, peer: null, relay: null, inRace: false, raceNo: role === 'host' ? 0 : -1, sendAcc: 0, pingTimer: 0,
-    names: role === 'host' ? { 0: myName } : {}, pings: {}, players: [], rivals: true, diff: 1, dmg: false, live: false,
+    names: role === 'host' ? { 0: myName } : {}, looks: role === 'host' ? { 0: myLook } : {}, pings: {}, players: [], rivals: true, diff: 1, dmg: false, live: false,
     tries: 0, recon: 0, relayFails: 0, relayAt: 0, q: 0,
     room: false, votes: role === 'host' ? {} : [], // in a lasting room: everyone's pick for the next race (the host's: seat -> [track, weather])
     guests: [], // the host's friends
@@ -7174,11 +7606,12 @@ function onGuestNet(my, g, d) {
       if (d.v !== PROTO) { no('version'); break; }
       if (d.track !== TRACK.id || (d.weather || 'clear') !== WEATHER) { if (my.room) guestSend(my, g, { t: 'goto', tr: TRACK.id, wx: WEATHER }); else no('track'); break; } // (same track, same weather; in a room, sent here)
       const seat = freeSeat(my); if (seat < 0) { no('full'); break; }
-      g.seat = seat; g.hello = true; g.name = cleanName(d.name); my.names[seat] = g.name;
+      g.seat = seat; g.hello = true; g.name = cleanName(d.name); my.names[seat] = g.name; my.looks[seat] = cleanLook(d.look);
       guestSend(my, g, { t: 'hello', v: PROTO, name: myName, track: TRACK.id, weather: WEATHER });
       sendLobby(); refreshLobby(); break;
     }
     case 'name': if (g.hello) { g.name = cleanName(d.name); my.names[g.seat] = g.name; applyNames(); sendLobby(); if (state === 'lobby') refreshLobby(); } break;
+    case 'look': if (g.hello) my.looks[g.seat] = cleanLook(d.look); break;
     case 'vote': if (g.hello && my.room && voteOk(d.tr, d.wx)) { my.votes[g.seat] = [d.tr, d.wx]; sendLobby(); roomUI(); } break;
     case 'bye': dropGuest(my, g); break;
   }
@@ -7190,7 +7623,7 @@ function dropGuest(my, g, announce = true) {
   if (g.via === 'direct') try { g.conn.close(); } catch (e) { /* gone */ }
   if (!g.hello) return;
   const name = g.name || seatName(g.seat), c = ALL[SEAT_CAR[g.seat]];
-  delete my.names[g.seat]; if (my.room) { delete my.votes[g.seat]; roomUI(); }
+  delete my.names[g.seat]; delete my.looks[g.seat]; if (my.room) { delete my.votes[g.seat]; roomUI(); }
   if (g.inRace && c.active && my.inRace && (state === 'countdown' || state === 'race' || state === 'finished')) {
     hostBroadcast(my, { t: 'gone', id: c.id }); dropCar(c);
     if (announce) showMsg(`${name} left the race`, 2.5, 'warn');
@@ -7211,8 +7644,8 @@ function hostStart() {
   const rivals = rivalPick >= 0; if (rivals) difficulty = rivalPick;
   const seats = [0, ...ready.map((g) => g.seat)].sort((a, b) => a - b);
   for (const g of my.guests) { g.inRace = g.hello; g.pack = null; g.packNew = false; }
-  my.names[0] = myName; setRoster(seats, 0, rivals); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen);
-  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, you: g.seat });
+  my.names[0] = myName; my.looks[0] = myLook; setRoster(seats, 0, rivals); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen);
+  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, looks: my.looks, you: g.seat });
   beginRace();
 }
 function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(true); showLobby('host'); refreshLobby(); }
@@ -7297,7 +7730,7 @@ function failJoin(text) {
 function linkUp(my, conn, via) {
   my.conn = conn; my.via = via; my.open = true; my.lastRecv = performance.now();
   clearTimeout(my.joinTimer); clearTimeout(my.directTimer); clearTimeout(my.noHostTimer);
-  send({ t: 'hello', v: PROTO, name: myName, track: TRACK.id, weather: WEATHER });
+  send({ t: 'hello', v: PROTO, name: myName, look: myLook, track: TRACK.id, weather: WEATHER });
   clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
 }
 function send(msg) { if (mp && mp.role === 'guest' && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } } // to the host
@@ -7342,6 +7775,7 @@ function guestStart(d) {
   if (!seats.includes(0) || !seats.includes(you) || you === 0) return;
   my.raceNo = d.n | 0; my.inRace = true; my.seat = you; my.live = false;
   if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
+  if (d.looks && typeof d.looks === 'object') for (const s of seats) my.looks[s] = cleanLook(d.looks[s]);
   difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true; raceWear = d.wear === true; raceFuel = d.fuel === true; LAPS = d.laps ? clamp(d.laps | 0, 1, MAX_LAPS) : TRACK.laps;
   setRoster(seats, you, !!d.rivals);
   beginRace();
