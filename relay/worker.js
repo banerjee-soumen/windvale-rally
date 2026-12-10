@@ -29,6 +29,10 @@
 // The first message says which role each got: #{"role":"host","guests":[1,3]} or #{"role":"guest","you":2,"host":false}.
 // A host about to reload its page (to take everyone to another track) first sends "hold": for 25 s its place is kept for
 // its player id (the one thing stored), so it hosts again when it comes back, and friends who arrive meanwhile wait for it.
+// A friend may also get a direct line to the host's page (set up through this room). The host then sends "quiet 2": its
+// messages to everyone (*|) skip friend 2, which gets them the direct way; "loud 2" undoes that if the direct line drops.
+// Messages to friend 2 by number (2|...) still come. Only the host says this, so the host and the relay always agree on
+// which friends it serves directly.
 import { DurableObject } from 'cloudflare:workers';
 
 // pages allowed to use this relay (browsers send their address in the Origin header)
@@ -95,6 +99,11 @@ export class Room extends DurableObject {
     if (!r || now - r.t >= 1000) { r = { t: now, n: 0 }; this.rate.set(ws, r); }
     if (++r.n > MAX_PER_SECOND[me.role === 'host' ? 'host' : 'guest']) return;
     if (message === 'hold') { if (me.role === 'host') this.ctx.storage.put('hold', { id: me.pid || '', until: Date.now() + HOLD_MS }); return; }
+    if (me.role === 'host' && /^(quiet|loud) \d$/.test(message)) {
+      const n = message.slice(-1) | 0, quiet = message[0] === 'q';
+      for (const g of this.guests()) { const gi = this.info(g); if (gi.g === n) { gi.quiet = quiet; g.serializeAttachment(gi); } }
+      return;
+    }
     if (me.role === 'guest') {
       const fan = message[1] === '|' && (message[0] === '*' || message[0] === '+'), body = fan ? message.slice(2) : message;
       if (message[0] !== '+' || !fan) for (const h of this.open('host')) send(h, `${me.g}|${body}`);
@@ -103,7 +112,7 @@ export class Room extends DurableObject {
     }
     const bar = message.indexOf('|'); if (bar < 1) return;
     const to = message.slice(0, bar), body = message.slice(bar + 1);
-    for (const g of this.guests()) if (to === '*' || String(this.info(g).g) === to) send(g, body);
+    for (const g of this.guests()) { const gi = this.info(g); if (to === '*' ? !gi.quiet : String(gi.g) === to) send(g, body); }
   }
 
   webSocketClose(ws, code) { this.left(ws); try { ws.close(code >= 3000 && code < 5000 ? code : 1000, 'bye'); } catch (e) { /* gone */ } }

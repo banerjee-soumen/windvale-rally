@@ -7343,7 +7343,11 @@ $('quitBtn').addEventListener('click', backOut);
    2. Relay: the host's page and the friend's page also open an ordinary secure WebSocket (like any website) to our own
       small relay server (relay/worker.js, on Cloudflare), which passes the game messages along. The friend's page
       switches to it by itself if the direct connection hasn't worked within a few seconds.
-   Some friends can be connected directly and others through the relay, in the same race. */
+   Some friends can be connected directly and others through the relay, in the same race.
+   In a racing room (below) every friend comes in through the relay first, so nobody waits. Each friend's page then tries a
+   direct line to the host's page in the background (DirectLink), set up by messages passed through the relay room, with
+   no matchmaking server. Once it opens, the messages between those two pages take it; if it drops, they go back to the
+   relay at once. The relay still says who is in the room. */
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
 // the helpers a direct connection asks for each player's outside address (STUN). Google's doesn't answer in mainland China,
@@ -7404,6 +7408,68 @@ class RelayLink {
   sendAll(text) { this.raw(`*|${text}`); } // the host's message to every friend on the relay
   close() { clearInterval(this.ka); this.dead = true; try { this.ws?.close(1000); } catch (e) { /* gone */ } }
 }
+// a direct line between a friend's page and the host's (WebRTC), set up by passing a few messages through the relay room
+// ('signal' sends one there). The friend's page makes the offer, the host's answers. Two channels: 'c' carries every message,
+// in order, never losing one; 'u' carries the car updates and never sends one twice (a lost update is replaced by the next,
+// 1/30 s later, so waiting for it would only hold the newer ones up). It gives up if it isn't open within 15 s.
+class DirectLink {
+  constructor(signal) {
+    this.h = {}; this.open = false; this.wasOpen = false; this.dead = false; this.tx = signal; this.queue = []; this.lastRecv = 0;
+    try { this.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS }); } catch (e) { this.pc = null; this.dead = true; return; }
+    const pc = this.pc;
+    pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) this.tx({ c: e.candidate.toJSON() }); };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.close(); };
+    const channel = (label, id, opts) => {
+      const ch = pc.createDataChannel(label, { negotiated: true, id, ...opts });
+      ch.onopen = () => this.check(); ch.onclose = () => this.close(); ch.onmessage = (e) => this.got(e.data);
+      return ch;
+    };
+    this.c = channel('c', 0, {}); this.u = channel('u', 1, { maxRetransmits: 0 });
+    this.timer = setTimeout(() => { if (!this.open) this.close(); }, 15000);
+  }
+  offer() {
+    const pc = this.pc; if (!pc || this.dead) return;
+    pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => { if (!this.dead) this.tx({ d: pc.localDescription.toJSON() }); }).catch(() => this.close());
+  }
+  // a message from the other page, through the relay: its offer or answer (d), or one of its addresses (c)
+  signal(m) {
+    const pc = this.pc; if (!pc || this.dead || !m || typeof m !== 'object') return;
+    const d = m.d, c = m.c;
+    if (d && typeof d === 'object' && (d.type === 'offer' || d.type === 'answer') && typeof d.sdp === 'string') {
+      pc.setRemoteDescription({ type: d.type, sdp: d.sdp }).then(async () => {
+        if (d.type === 'offer') { const a = await pc.createAnswer(); await pc.setLocalDescription(a); if (!this.dead) this.tx({ d: pc.localDescription.toJSON() }); }
+        for (const q of this.queue.splice(0)) pc.addIceCandidate(q).catch(() => { /* not usable */ });
+      }).catch(() => this.close());
+    } else if (c && typeof c === 'object' && typeof c.candidate === 'string') {
+      const q = { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null };
+      if (pc.remoteDescription) pc.addIceCandidate(q).catch(() => { /* not usable */ }); else this.queue.push(q);
+    }
+  }
+  check() {
+    if (this.open || this.dead || this.c.readyState !== 'open' || this.u.readyState !== 'open') return;
+    this.open = this.wasOpen = true; clearTimeout(this.timer); this.lastRecv = performance.now(); this.emit('open');
+  }
+  got(s) {
+    if (typeof s !== 'string' || s.length > 16384) return;
+    this.lastRecv = performance.now();
+    let d; try { d = JSON.parse(s); } catch (e) { return; }
+    if (d && typeof d === 'object') this.emit('data', d);
+  }
+  send(obj) {
+    if (!this.open) return;
+    const ch = obj.t === 's' ? this.u : this.c;
+    if (ch.readyState !== 'open' || (ch === this.u && ch.bufferedAmount > 32768)) return; // (a clogged line: skip car updates until it clears)
+    ch.send(JSON.stringify(obj));
+  }
+  on(ev, fn) { (this.h[ev] ||= []).push(fn); return this; }
+  emit(ev, x) { for (const fn of this.h[ev] || []) fn(x); }
+  close() {
+    if (this.dead) return;
+    this.dead = true; this.open = false; clearTimeout(this.timer);
+    try { this.pc?.close(); } catch (e) { /* gone */ }
+    this.emit('close');
+  }
+}
 const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14);
 let myName = cleanName(store.get('windvale.name', ''));
 // what to call the person in a seat (0 is the host)
@@ -7429,7 +7495,8 @@ const joinLink = (code) => `${location.href.split('#')[0]}#join=${code}`;
 // one in hosts. Someone who comes in during a race waits in the room for the next one. In the room, and on the results,
 // everyone picks the track and weather they'd like next (dots show who picked what, the leader is outlined); the host
 // races again, or takes everyone to the most picked (a tie goes to the host's pick). Each page then loads that track and
-// comes back into the room, where the relay has kept the host's place. Rooms use the relay only, not direct connections.
+// comes back into the room, where the relay has kept the host's place. Friends then try a direct line to the host's page
+// (see DirectLink), with the relay as the backup.
 // this tab, to the relay. It lasts across reloads in the same tab, so a host that loads another track gets its place back
 const PID = (() => { let v = ''; try { v = sessionStorage.getItem('windvale.pid') || ''; if (!/^[a-z0-9]{12}$/.test(v)) { v = newCode() + newCode(); sessionStorage.setItem('windvale.pid', v); } } catch (e) { v = newCode() + newCode(); } return v; })();
 let roomCode = null, roomTimer = 0, roomEntry = null, myVote = null, roomSig = '';
@@ -7528,7 +7595,9 @@ function roomGo() {
   const my = mp; if (!my || my.role !== 'host' || !my.room) return;
   const [tr, wx] = roomPick(voteList());
   if (tr === TRACK.id && wx === WEATHER) { hostStart(); return; }
-  hostBroadcast(my, { t: 'goto', tr, wx }); my.relay?.raw('hold'); // (the relay keeps this page's place as host while it loads)
+  const go = { t: 'goto', tr, wx }; hostBroadcast(my, go);
+  for (const g of my.guests) if (g.dl?.open) my.relay?.sendTo(g.relayId, go); // (also through the relay, in case a direct line has just died)
+  my.relay?.raw('hold'); // (the relay keeps this page's place as host while it loads)
   try { sessionStorage.setItem('windvale.roomRivals2', String(rivalPick)); } catch (e) { /* no storage */ }
   for (const id of ['lbStart', 'againBtn']) { $(id).disabled = true; $(id).textContent = `Loading ${TRACKS[tr].name}…`; }
   saveSettings(); setTimeout(() => { location.href = roomPage(tr, wx, my.code); }, 250);
@@ -7549,7 +7618,8 @@ function newSession(role, code) {
     tries: 0, recon: 0, relayFails: 0, relayAt: 0, q: 0,
     room: false, votes: role === 'host' ? {} : [], // in a lasting room: everyone's pick for the next race (the host's: seat -> [track, weather])
     guests: [], // the host's friends
-    conn: null, dconn: null, via: null, open: false, hello: false, seat: -1, lag: 0.05, rtt: 0, lastRecv: 0, wantRelay: false, joinTimer: 0, directTimer: 0, noHostTimer: 0 }; // a friend's line to the host
+    conn: null, dconn: null, via: null, open: false, hello: false, seat: -1, lag: 0.05, rtt: 0, lastRecv: 0, wantRelay: false, joinTimer: 0, directTimer: 0, noHostTimer: 0, // a friend's line to the host
+    dl: null, dlTries: 0, dlTimer: 0 }; // (a friend on the relay: its direct line to the host's page, and how many tries it has made)
 }
 const viaText = (my) => (my.via === 'relay' ? ' through the relay server' : ' directly');
 function netErrorText(err) {
@@ -7573,7 +7643,7 @@ function renderPlayers() {
   const ul = $('lbPlayers'); ul.textContent = '';
   if (!mp) { ul.hidden = true; return; }
   const rows = mp.role === 'host'
-    ? [[0, myName || 'You', false], ...mp.guests.filter((g) => g.hello).sort((a, b) => a.seat - b.seat).map((g) => [g.seat, g.name || seatName(g.seat), g.via === 'direct'])]
+    ? [[0, myName || 'You', false], ...mp.guests.filter((g) => g.hello).sort((a, b) => a.seat - b.seat).map((g) => [g.seat, g.name || seatName(g.seat), guestDirect(g)])]
     : mp.players;
   ul.hidden = rows.length === 0;
   for (const [seat, name, direct] of rows) {
@@ -7639,14 +7709,55 @@ async function hostRace() {
 function hostLinkReady(my) { $('lbLink').value = my.room ? roomLink(my.code) : joinLink(my.code); $('lbCopy').disabled = false; refreshLobby(); }
 // one friend, as the host sees them
 function newGuest(my, conn, via, relayId = 0) {
-  const g = { conn, via, relayId, seat: -1, name: '', hello: false, inRace: false, lag: 0.05, rtt: 0, lastRecv: performance.now(), pack: null, packAt: 0, packNew: false };
+  const g = { conn, via, relayId, seat: -1, name: '', hello: false, inRace: false, lag: 0.05, rtt: 0, lastRecv: performance.now(), pack: null, packAt: 0, packNew: false,
+    dl: null, dlA: 0, lastQ: 0 }; // dl: a direct line to a friend who came in through the relay (try number dlA)
   my.guests.push(g); return g;
 }
-function guestSend(my, g, msg) { try { if (g.via === 'relay') my.relay?.sendTo(g.relayId, msg); else g.conn.send(msg); } catch (e) { /* closing */ } }
-// to every friend: once to each friend connected directly, and once to the relay for all the others
+// is this friend served straight from this page (a direct line, either kind)?
+const guestDirect = (g) => g.via === 'direct' || !!g.dl?.open;
+// to one friend. both: also through the relay when the direct line is up, for the few messages that must arrive even if
+// the direct line has just died without anyone noticing yet (the friend's page ignores the second copy)
+function guestSend(my, g, msg, both = false) {
+  try {
+    if (g.dl?.open) { g.dl.send(msg); if (both) my.relay?.sendTo(g.relayId, msg); }
+    else if (g.via === 'relay') my.relay?.sendTo(g.relayId, msg); else g.conn.send(msg);
+  } catch (e) { /* closing */ }
+}
+// to every friend: once to each friend connected directly, and once to the relay for all the others (the relay skips the
+// friends this page serves directly: see hostRtc)
 function hostBroadcast(my, msg) {
-  for (const g of my.guests) if (g.via === 'direct' && g.hello) try { g.conn.send(msg); } catch (e) { /* closing */ }
-  if (my.guests.some((g) => g.via === 'relay' && g.hello)) my.relay?.sendAll(JSON.stringify(msg));
+  let relay = false;
+  for (const g of my.guests) {
+    if (!g.hello) continue;
+    if (guestDirect(g)) try { (g.dl?.open ? g.dl : g.conn).send(msg); } catch (e) { /* closing */ }
+    else relay = true;
+  }
+  if (relay) my.relay?.sendAll(JSON.stringify(msg));
+}
+// a friend on the relay offers a direct line (or sends an address for it): answer it
+function hostRtc(my, g, d) {
+  const a = d.a | 0; if (!a || !g.hello || g.via !== 'relay') return;
+  if (d.d && d.d.type === 'offer') {
+    if (g.dl) hostDirectDrop(my, g); // a new try replaces the old line
+    if (typeof RTCPeerConnection !== 'function') return;
+    const dl = (g.dl = new DirectLink((m) => my.relay?.sendTo(g.relayId, { t: 'rtc', a, ...m }))); g.dlA = a;
+    dl.on('open', () => {
+      if (mp !== my || g.dl !== dl) return;
+      my.relay?.raw(`quiet ${g.relayId}`); g.rtt = 0; // (the relay's copies of messages to everyone now skip this friend)
+      sendLobby(); if (state === 'lobby') renderPlayers();
+    });
+    dl.on('data', (m) => { if (mp === my && g.dl === dl && m.t !== 'rtc') onGuestNet(my, g, m); });
+    dl.on('close', () => { if (mp === my && g.dl === dl) hostDirectDrop(my, g); });
+  }
+  if (g.dl && g.dlA === a) g.dl.signal(d);
+}
+// the direct line to a friend dropped (or is replaced): back to the relay for them
+function hostDirectDrop(my, g) {
+  const dl = g.dl; if (!dl) return;
+  g.dl = null; dl.close();
+  if (!dl.wasOpen) return; // (never opened: the relay was never told to skip them)
+  my.relay?.raw(`loud ${g.relayId}`); g.rtt = 0;
+  sendLobby(); if (state === 'lobby') renderPlayers();
 }
 function openHostPeer(Peer, my) {
   const peer = new Peer(ID_PREFIX + my.code, { debug: 0, config: { iceServers: ICE_SERVERS } });
@@ -7717,6 +7828,7 @@ function onGuestNet(my, g, d) {
     case 'name': if (g.hello) { g.name = cleanName(d.name); my.names[g.seat] = g.name; applyNames(); sendLobby(); if (state === 'lobby') refreshLobby(); } break;
     case 'look': if (g.hello) my.looks[g.seat] = cleanLook(d.look); break;
     case 'vote': if (g.hello && my.room && voteOk(d.tr, d.wx)) { my.votes[g.seat] = [d.tr, d.wx]; sendLobby(); roomUI(); } break;
+    case 'rtc': hostRtc(my, g, d); break;
     case 'bye': dropGuest(my, g); break;
   }
 }
@@ -7725,6 +7837,7 @@ function dropGuest(my, g, announce = true) {
   if (!my.guests.includes(g)) return;
   my.guests = my.guests.filter((o) => o !== g);
   if (g.via === 'direct') try { g.conn.close(); } catch (e) { /* gone */ }
+  const dl = g.dl; g.dl = null; dl?.close(); if (dl?.wasOpen) my.relay?.raw(`loud ${g.relayId}`);
   if (!g.hello) return;
   const name = g.name || seatName(g.seat), c = ALL[SEAT_CAR[g.seat]];
   delete my.names[g.seat]; delete my.looks[g.seat]; if (my.room) { delete my.votes[g.seat]; roomUI(); }
@@ -7737,7 +7850,7 @@ function dropGuest(my, g, announce = true) {
 }
 function sendLobby(back = false) {
   const my = mp; if (!my || my.role !== 'host') return;
-  const players = [[0, myName, 0], ...my.guests.filter((g) => g.hello).map((g) => [g.seat, g.name, g.via === 'direct' ? 1 : 0])];
+  const players = [[0, myName, 0], ...my.guests.filter((g) => g.hello).map((g) => [g.seat, g.name, guestDirect(g) ? 1 : 0])];
   const base = { t: 'lobby', rivals: rivalPick >= 0, diff: Math.max(0, rivalPick), dmg: damageOn, players, back, live: my.inRace, votes: my.room ? voteList() : undefined };
   for (const g of my.guests) if (g.hello) guestSend(my, g, { ...base, you: g.seat });
 }
@@ -7749,7 +7862,7 @@ function hostStart() {
   const seats = [0, ...ready.map((g) => g.seat)].sort((a, b) => a - b);
   for (const g of my.guests) { g.inRace = g.hello; g.pack = null; g.packNew = false; }
   my.names[0] = myName; my.looks[0] = myLook; setRoster(seats, 0, rivals); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen);
-  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, looks: my.looks, you: g.seat });
+  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, looks: my.looks, you: g.seat }, true);
   beginRace();
 }
 function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(true); showLobby('host'); refreshLobby(); }
@@ -7799,7 +7912,11 @@ function openGuestRelay(my, r = new RelayLink(my.code, 'guest', RELAY_URLS[my.re
   };
   r.on('room', () => { guestRelayCheck(my); roomWait(); });
   r.on('peer', () => { if (mp !== my || my.relay !== r) return; if (!r.peer && my.open && my.via === 'relay') hostLost(); else { guestRelayCheck(my); roomWait(); } });
-  r.on('data', (d) => { if (mp === my && my.relay === r && my.via === 'relay') onHostNet(d); });
+  r.on('data', (d) => {
+    if (mp !== my || my.relay !== r || my.via !== 'relay') return;
+    if (d.t === 's' && my.dl?.open && performance.now() - my.dl.lastRecv < 500) return; // (car updates come the direct way now: a copy from the relay is older)
+    onHostNet(d);
+  });
   r.on('mate', (d) => { if (mp === my && my.relay === r && my.via === 'relay' && d.t === 's') takeMate(d); });
   r.on('close', () => {
     if (mp !== my || my.relay !== r) return;
@@ -7837,7 +7954,23 @@ function linkUp(my, conn, via) {
   send({ t: 'hello', v: PROTO, name: myName, look: myLook, track: TRACK.id, weather: WEATHER });
   clearInterval(my.pingTimer); my.pingTimer = setInterval(() => netTick(my), 1000);
 }
-function send(msg) { if (mp && mp.role === 'guest' && mp.open) try { mp.conn.send(msg); } catch (e) { /* channel closing */ } } // to the host
+function send(msg) { if (mp && mp.role === 'guest' && mp.open) try { (mp.dl?.open ? mp.dl : mp.conn).send(msg); } catch (e) { /* channel closing */ } } // to the host
+// a friend on the relay: try for a direct line to the host's page as well. Tried again a few seconds after a line that
+// worked drops; a try that never opens (the networks don't allow one) isn't repeated
+function directTry(my) {
+  clearTimeout(my.dlTimer);
+  if (mp !== my || !TRY_DIRECT || my.via !== 'relay' || !my.open || !my.hello || my.dl || my.dlTries >= 6 || typeof RTCPeerConnection !== 'function') return;
+  const a = ++my.dlTries;
+  const dl = (my.dl = new DirectLink((m) => my.relay?.send({ t: 'rtc', a, ...m })));
+  dl.on('open', () => { if (mp !== my || my.dl !== dl) return; my.rtt = 0; if (state === 'lobby') refreshLobby(); });
+  dl.on('data', (d) => { if (mp === my && my.dl === dl) onHostNet(d); });
+  dl.on('close', () => {
+    if (mp !== my || my.dl !== dl) return;
+    my.dl = null;
+    if (dl.wasOpen) { my.rtt = 0; my.dlTimer = setTimeout(() => directTry(my), 4000); }
+  });
+  dl.offer();
+}
 // a message from the host
 function onHostNet(d) {
   const my = mp; if (!d || typeof d !== 'object') return;
@@ -7851,7 +7984,8 @@ function onHostNet(d) {
       if (d.track !== TRACK.id || (d.weather || 'clear') !== WEATHER) { if (my.room) roomTravel(d.track, d.weather || 'clear'); else failJoin('The host is on a different track or in different weather. Ask them for a new link.'); break; }
       my.hello = true; my.names[0] = cleanName(d.name);
       if (my.room && myVote) send({ t: 'vote', tr: myVote[0], wx: myVote[1] });
-      refreshLobby(); break;
+      refreshLobby(); directTry(my); break;
+    case 'rtc': if (my.dl && (d.a | 0) === my.dlTries) my.dl.signal(d); break;
     case 'lobby': {
       my.rivals = !!d.rivals; my.diff = clamp(d.diff | 0, 0, 3); my.dmg = d.dmg === true; my.live = d.live === true;
       if (d.you >= 1 && d.you < MAX_PLAYERS) my.seat = d.you | 0;
@@ -7877,6 +8011,7 @@ function onHostNet(d) {
 function guestStart(d) {
   const my = mp, seats = [...new Set((Array.isArray(d.seats) ? d.seats : []).map((s) => s | 0).filter((s) => s >= 0 && s < MAX_PLAYERS))].sort((a, b) => a - b), you = d.you | 0;
   if (!seats.includes(0) || !seats.includes(you) || you === 0) return;
+  if (my.inRace && (d.n | 0) === my.raceNo) return; // (the second copy, through the relay)
   my.raceNo = d.n | 0; my.inRace = true; my.seat = you; my.live = false;
   if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
   if (d.looks && typeof d.looks === 'object') for (const s of seats) my.looks[s] = cleanLook(d.looks[s]);
@@ -7920,22 +8055,30 @@ function hostLost() {
 function netTick(my) {
   if (mp !== my) return;
   const now = performance.now();
+  // a direct line that has carried nothing for 3 s (each side pings the other every second), or for 1.5 s during a race
+  // (car updates come 4 to 30 times a second), has died: back to the relay
+  const racing = my.inRace && (state === 'countdown' || state === 'race' || state === 'finished'), dead = racing ? 1500 : 3000;
   if (my.role === 'host') {
-    for (const g of my.guests.slice()) { if (now - g.lastRecv > 20000) { dropGuest(my, g); continue; } if (g.hello) guestSend(my, g, { t: 'ping', s: now }); }
+    for (const g of my.guests.slice()) {
+      if (now - g.lastRecv > 20000) { dropGuest(my, g); continue; }
+      if (g.dl?.open && now - g.dl.lastRecv > (g.inRace ? dead : 3000)) hostDirectDrop(my, g); // (a friend waiting for the next race sends only pings)
+      if (g.hello) guestSend(my, g, { t: 'ping', s: now });
+    }
     const pings = my.guests.filter((g) => g.hello).map((g) => [g.seat, Math.round(g.rtt * 1000)]);
     if (pings.length) hostBroadcast(my, { t: 'info', pings });
     if (state === 'lobby') renderPlayers();
   } else if (my.open) {
+    if (my.dl?.open && now - my.dl.lastRecv > dead) my.dl.close();
     send({ t: 'ping', s: now });
     if (now - my.lastRecv > 20000) hostLost();
   }
 }
 function mpClose(sayBye) {
   const my = mp; if (!my) return;
-  mp = null; clearInterval(my.pingTimer); for (const t of [my.joinTimer, my.directTimer, my.noHostTimer]) clearTimeout(t);
+  mp = null; clearInterval(my.pingTimer); for (const t of [my.joinTimer, my.directTimer, my.noHostTimer, my.dlTimer]) clearTimeout(t);
   if (sayBye) { if (my.role === 'host') hostBroadcast(my, { t: 'bye' }); else if (my.open) try { my.conn.send({ t: 'bye' }); } catch (e) { /* closing */ } }
   setTimeout(() => {
-    for (const c of [my.conn, my.dconn, my.relay, ...my.guests.map((g) => (g.via === 'direct' ? g.conn : null))]) try { c?.close(); } catch (e) { /* gone */ }
+    for (const c of [my.conn, my.dconn, my.relay, my.dl, ...my.guests.map((g) => (g.via === 'direct' ? g.conn : null)), ...my.guests.map((g) => g.dl)]) try { c?.close(); } catch (e) { /* gone */ }
     try { my.peer?.destroy(); } catch (e) { /* gone */ }
   }, sayBye ? 250 : 0);
 }
@@ -7961,7 +8104,8 @@ function netSend(dt) {
     // q counts this car's updates, so a page that gets one both straight from the relay and passed on by the host keeps the newer;
     // lg: how long this page's messages take to reach the host
     const msg = { t: 's', n: my.raceNo, k: [packCar(player)], q: ++my.q, lg: r3(my.lag) };
-    if (my.via === 'relay') my.relay.sendEveryone(msg); else send(msg);
+    // (on a direct line: to the host only, which passes it on to the others with its own cars, so the relay isn't used)
+    if (my.dl?.open) my.dl.send(msg); else if (my.via === 'relay') my.relay.sendEveryone(msg); else send(msg);
     return;
   }
   const k = [], lg = {}, qs = {}, now = performance.now();
@@ -7975,6 +8119,7 @@ function netSend(dt) {
 function takeStates(d, g) {
   const my = mp;
   if ((d.n | 0) !== my.raceNo || !my.inRace || !Array.isArray(d.k)) return; // left over from an earlier race
+  if (g && d.q) { if ((d.q | 0) <= g.lastQ) return; g.lastQ = d.q | 0; } // (older than one already here: the last few through the relay as a direct line opens)
   if (!g && typeof d.rt === 'number' && isFinite(d.rt) && (state === 'race' || state === 'finished')) {
     const off = d.rt + my.lag - raceT; raceT += Math.abs(off) > 1.5 ? off : off * 0.05; // keep everyone's race clocks together
   }
