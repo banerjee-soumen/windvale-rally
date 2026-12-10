@@ -5439,7 +5439,7 @@ function resetRace() {
   matchReset();
   cars.forEach((c, k) => {
     placeCar(c, -c.slot.back, c.slot.lane);
-    Object.assign(c, { catchE: 0, lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
+    Object.assign(c, { catchE: 0, catchU: 0, lap: 0, cp: 0, lapStart: 0, bestLap: Infinity, finished: false, finishTime: 0, score: 0, auto: false, stuckT: 0, offT: 0, wrongT: 0, rpm: IDLE, in: { thr: 0, brk: 0, hb: false } });
     Object.assign(c, { script: null, exiting: false, pitLim: false, pitGo: false, pitDec: -1, pitRoad: 0, lastLap: Infinity, tyre: 0, tyrePerLap: 0, tyreLap0: 0, fuel: 1, fuelPerLap: 0, fuelLap0: 1, pitReq: false, inPit: false, pitT: 0, pits: 0, ghostT: 0 });
     c.dev = c.slot.lane - RL[W(-c.slot.back)]; c.hold = c.slot.lane; c.gridHold = !c.human; // rivals start by holding their grid lane
     c.marks.fill(0); c.markK = -1; c.prog = 0;
@@ -5518,7 +5518,7 @@ function matchStep(dt) {
 // best pace or faster, as pushing only ever adds speed): a rival ahead of the leading person (in single player, the player)
 // that gets more than 1 s clear of them eases off, the more the further clear: about 1% at 2 s, 4% from 3 s on. It follows the
 // gap within a few seconds (CATCH.t), car by car, on every level and in Match. Within 1 s it races at full pace, and rivals
-// behind are never helped. (It replaces the old ease-off on Easy and Normal: up to 4%, by distance ahead of the leading person,
+// behind are helped only in Match (catch-up, below). (It replaces the old ease-off on Easy and Normal: up to 4%, by distance ahead of the leading person,
 // 4% only at 450 m, and well under 1% at the gaps that mattered)
 const CATCH = { from: 1, span: 2, max: 0.04, t: 2 };
 function catchBack(c, P, dt) {
@@ -5526,6 +5526,18 @@ function catchBack(c, P, dt) {
   if (P && !c.finished && !P.finished) { const g = gapBehind(c, P); if (g != null && g > CATCH.from) aim = CATCH.max * clamp((g - CATCH.from) / CATCH.span, 0, 1) ** 2; }
   c.catchE = (c.catchE || 0) + (aim - (c.catchE || 0)) * Math.min(1, dt / CATCH.t);
   return c.catchE;
+}
+// catch-up (Match only, 10 Dec 2026, the player's idea after a race at Wigeno where only the rival right behind them kept up):
+// a rival more than 1 s behind the player gets quicker, the further back the more: 1% at 2 s, 4% from 3 s on, following the gap
+// within a few seconds, as catch-back does. Without it only the car on the player's tail, which hunts (4% on top), kept pace:
+// the field's pace (MATCH.k) is set by the nearest rival, so the four behind the hunter were about one hunt too slow, fell into
+// a line, pushed less the further they dropped, and were 6 s back by half distance
+const CATCHUP = { from: 1, span: 2, max: 0.04, t: 2 };
+function catchUp(c, P, dt) {
+  let aim = 0;
+  if (matchOn && !mp && P && !c.finished && !P.finished) { const g = gapBehind(P, c); if (g != null && g > CATCHUP.from) aim = CATCHUP.max * clamp((g - CATCHUP.from) / CATCHUP.span, 0, 1) ** 2; }
+  c.catchU = (c.catchU || 0) + (aim - (c.catchU || 0)) * Math.min(1, dt / CATCHUP.t);
+  return c.catchU;
 }
 function updateRace(dt) {
   const racing = state === 'race' || state === 'finished';
@@ -5572,9 +5584,9 @@ function updateRace(dt) {
     if (sp < 1.5 && c.startDelay <= 0) c.stuckT += dt; else c.stuckT = 0;
     if (c.tdist > HW + 18 || c.inWater) c.offT += dt; else c.offT = 0;
     if ((!c.isPlayer || c.auto) && (c.stuckT > 2.5 || c.offT > 3.5)) respawnCar(c, c.idx - 3);
-    // a rival clear ahead of the leading person eases off (see CATCH; no catching up from behind: pushing is by the gap to
-    // the car ahead, see PUSH_MAX)
-    if (!c.human) { c.skillNow = c.skill * (1 - catchBack(c, leadCar, dt)) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.05); }
+    // a rival clear ahead of the leading person eases off (see CATCH); in Match, one well behind the player speeds up (see
+    // CATCHUP); otherwise pushing is by the gap to the car ahead, see PUSH_MAX
+    if (!c.human) { c.skillNow = c.skill * (1 - catchBack(c, leadCar, dt)) * (1 + catchUp(c, leadCar, dt)) * Math.sqrt(tyreGrip(c)); if (matchOn && !mp) c.skillNow = Math.min(c.skillNow * MATCH.k, 1.05); }
   }
   if (racing) {
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), dot = sy * FX[player.idx] + cy * FZ[player.idx];
@@ -7535,7 +7547,7 @@ function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect =
 addEventListener('resize', onResize); onResize();
 
 /* ============================== boot ============================== */
-window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, placeCar, LINE_APEX, along, BOLD, CAR_HL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; }, get simT() { return simT; }, rngBurn(n) { for (let k = 0; k < n; k++) rng(); }, // (tests: a different run of chances)
+window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, CATCH, CATCHUP, MATCH, placeCar, LINE_APEX, along, BOLD, CAR_HL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; }, get simT() { return simT; }, rngBurn(n) { for (let k = 0; k < n; k++) rng(); }, // (tests: a different run of chances)
   keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, BANK_S, BANKH, BANKN, heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get RL_BAKED() { return RL_BAKED; }, TRACK_FP, KERB_PAD, LINE_L, LINE_R, NX, NZ, SURF, P, GEARS, FINAL, RPM_K, torque, CAR_HW, KERB_IN, HW, COB_: COB, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, ERR_CHANCE, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
