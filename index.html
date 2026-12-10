@@ -7743,7 +7743,7 @@ function hostRtc(my, g, d) {
     const dl = (g.dl = new DirectLink((m) => my.relay?.sendTo(g.relayId, { t: 'rtc', a, ...m }))); g.dlA = a;
     dl.on('open', () => {
       if (mp !== my || g.dl !== dl) return;
-      my.relay?.raw(`quiet ${g.relayId}`); g.rtt = 0; // (the relay's copies of messages to everyone now skip this friend)
+      my.relay?.raw(`quiet ${g.relayId}`); g.rtt = 0; g.rttFrom = performance.now(); // (the relay's copies of messages to everyone now skip this friend)
       sendLobby(); if (state === 'lobby') renderPlayers();
     });
     dl.on('data', (m) => { if (mp === my && g.dl === dl && m.t !== 'rtc') onGuestNet(my, g, m); });
@@ -7756,7 +7756,7 @@ function hostDirectDrop(my, g) {
   const dl = g.dl; if (!dl) return;
   g.dl = null; dl.close();
   if (!dl.wasOpen) return; // (never opened: the relay was never told to skip them)
-  my.relay?.raw(`loud ${g.relayId}`); g.rtt = 0;
+  my.relay?.raw(`loud ${g.relayId}`); g.rtt = 0; g.rttFrom = performance.now();
   sendLobby(); if (state === 'lobby') renderPlayers();
 }
 function openHostPeer(Peer, my) {
@@ -7814,7 +7814,8 @@ function onGuestNet(my, g, d) {
   switch (d.t) {
     case 's': if (g.inRace) takeStates(d, g); break;
     case 'ping': guestSend(my, g, { t: 'pong', s: d.s }); break;
-    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { g.rtt = g.rtt ? g.rtt * 0.7 + rtt * 0.3 : rtt; g.lag = clamp(g.rtt / 2, 0, 0.35); } break; }
+    case 'pong': { if (Number(d.s) < (g.rttFrom || 0)) break; // (a ping sent the other way, before the switch to or from a direct line)
+      const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { g.rtt = g.rtt ? g.rtt * 0.7 + rtt * 0.3 : rtt; g.lag = clamp(g.rtt / 2, 0, 0.35); } break; }
     case 'hello': {
       if (g.hello) break;
       const no = (t) => { guestSend(my, g, { t }); setTimeout(() => dropGuest(my, g, false), 500); };
@@ -7962,12 +7963,12 @@ function directTry(my) {
   if (mp !== my || !TRY_DIRECT || my.via !== 'relay' || !my.open || !my.hello || my.dl || my.dlTries >= 6 || typeof RTCPeerConnection !== 'function') return;
   const a = ++my.dlTries;
   const dl = (my.dl = new DirectLink((m) => my.relay?.send({ t: 'rtc', a, ...m })));
-  dl.on('open', () => { if (mp !== my || my.dl !== dl) return; my.rtt = 0; if (state === 'lobby') refreshLobby(); });
+  dl.on('open', () => { if (mp !== my || my.dl !== dl) return; my.rtt = 0; my.rttFrom = performance.now(); if (state === 'lobby') refreshLobby(); });
   dl.on('data', (d) => { if (mp === my && my.dl === dl) onHostNet(d); });
   dl.on('close', () => {
     if (mp !== my || my.dl !== dl) return;
     my.dl = null;
-    if (dl.wasOpen) { my.rtt = 0; my.dlTimer = setTimeout(() => directTry(my), 4000); }
+    if (dl.wasOpen) { my.rtt = 0; my.rttFrom = performance.now(); my.dlTimer = setTimeout(() => directTry(my), 4000); }
   });
   dl.offer();
 }
@@ -7978,7 +7979,8 @@ function onHostNet(d) {
   switch (d.t) {
     case 's': takeStates(d, null); break;
     case 'ping': send({ t: 'pong', s: d.s }); break;
-    case 'pong': { const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { my.rtt = my.rtt ? my.rtt * 0.7 + rtt * 0.3 : rtt; my.lag = clamp(my.rtt / 2, 0, 0.35); } break; }
+    case 'pong': { if (Number(d.s) < (my.rttFrom || 0)) break; // (a ping sent the other way, before the switch to or from a direct line)
+      const rtt = (performance.now() - Number(d.s)) / 1000; if (rtt >= 0 && rtt < 5) { my.rtt = my.rtt ? my.rtt * 0.7 + rtt * 0.3 : rtt; my.lag = clamp(my.rtt / 2, 0, 0.35); } break; }
     case 'hello':
       if (d.v !== PROTO) { failJoin(TXT_VERSION); break; }
       if (d.track !== TRACK.id || (d.weather || 'clear') !== WEATHER) { if (my.room) roomTravel(d.track, d.weather || 'clear'); else failJoin('The host is on a different track or in different weather. Ask them for a new link.'); break; }
