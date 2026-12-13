@@ -5830,6 +5830,8 @@ function packs() {
 // The names below label routes for traces. No track or corner indexes a move.
 const MOVES = ['tin', 'tout', 'dive', 'out', 'swb', 'feint'];
 const LENGTH = 2 * CAR_HL, WIDTH = 2 * CAR_HW;
+const FORECAST_DT = 0.125, FOLLOW_DECEL = 11;
+const followMargin = (speed) => 0.55 + 0.017 * speed;
 const STEP_M = 2 * DS, LOOK = 150; // ~4 m between samples, up to 600 m
 const aheadM = (i, j) => W(j - i) * DS;
 const signedGap = (a, b) => {
@@ -5848,7 +5850,7 @@ function driverState(c) {
   return { route: null, choice: 'line', due: 0, evaluations: 0, since: 0, side: 0,
     nerve: (BOLD ? 1 : 0.75) * (0.85 + (h & 255) / 850) * [0.68, 0.88, 1][difficulty],
     patience: ((h >>> 8) & 255) / 255, outside: ((h >>> 16) & 255) / 255,
-    watch: null, defendUntil: -1, defended: -1, switchEnd: -1, retry: 0 };
+    watch: null, releaseUntil: 0, releaseGap: 0, defendUntil: -1, defended: -1, switchEnd: -1, retry: 0 };
 }
 
 // Each route stores a displacement from the racing line, its length at each
@@ -5937,7 +5939,18 @@ function horizon(c, speed, sk) {
     v += (ACC[Math.min(160, Math.round(v * 2))] - G * GRADE[i]) * STEP_M / Math.max(v, 10);
     if (lim[i] < v - 0.4) { brake = j * STEP_M; break; }
   }
-  return { cid, turn, entry, apex, exit, linked, ins: turn?.ins || 1, span, n, brake, sk, speed, lim, start: c.idx };
+  // Give every route and every possible reply the same amount of time.
+  // Estimate how long the normal line takes to reach the end of the preview.
+  let seconds = 0;
+  v = speed;
+  for (let j = 0; j * STEP_M < span; j++) {
+    const i = W(c.idx + 2 * j);
+    const dt = STEP_M / Math.max(10, v);
+    seconds += dt;
+    v = Math.min(lim[i], v + (ACC[Math.min(160, Math.round(v * 2))] - G * GRADE[i]) * dt);
+  }
+  const steps = Math.min(100, Math.ceil(seconds / FORECAST_DT));
+  return { cid, turn, entry, apex, exit, linked, ins: turn?.ins || 1, span, n, steps, brake, sk, speed, lim, start: c.idx };
 }
 
 function lineDrift(o) {
@@ -5947,7 +5960,7 @@ function lineDrift(o) {
 // Infer where the other driver is going. Keep observed lateral motion first,
 // then favour their own previous laps. A second forecast covers a response to
 // the proposed pass after a reaction delay, or a tight defence that runs deep.
-function predict(r, h, o, gap, cover, delay) {
+function predict(r, h, o, gap, cover, delay, until = Infinity) {
   const v = Math.max(8, speedOf(o)), drift = lineDrift(o), dev = o.lat - RL[o.idx];
   const sk = o.human ? Math.min(h.sk + 0.025, 1.06) : paceOf(o, o.skillNow || h.sk);
   const base = limits(-1, sk), def = o.tac === 2;
@@ -5959,15 +5972,29 @@ function predict(r, h, o, gap, cover, delay) {
     const now = dev + drift * Math.min(t, 0.55);
     let d = lerp(now, intent, ease01(t / (Math.abs(dev) > 2 ? 3.2 : 1.8)));
     if (cover) {
-      const response = ease01((t - delay) / 1.0) * (1 - (h.turn ? ease01((s - h.entry) / Math.max(25, h.apex - h.entry)) : 0));
-      d += cover * response * 2.6;
-      // A defensive entry carries the car out towards the far edge on exit.
-      if (h.turn && cover === h.ins) d -= cover * 1.5 * ease01((s - h.entry) / 30) * (1 - ease01((s - h.exit) / 35));
+      // A driver already protecting a side has less room to move further.
+      // Allow time to react before moving, including on the exit.
+      const response = ease01((Math.min(t, until) - delay) / 1.15);
+      const unwind = h.turn ? ease01((s - h.entry) / Math.max(25, h.apex - h.entry)) : 0;
+      const shift = clamp(2.6 - cover * d, 0, 2.6);
+      d += cover * response * shift * (1 - unwind);
+      if (h.turn && cover === h.ins) d -= cover * response * 1.5 * unwind * (1 - ease01((s - h.exit) / 35));
     }
     r.d[k] = onRoadLine(i, RL[i] + d) - RL[i];
   }
   smoothOffsets(r, 2);
   profile(r, sk, base);
+  // A guessed path can kink where it meets a road edge. Bound its effect
+  // on pace by the normal corner speed and the time available to slow down.
+  for (let k = 0; k <= r.n; k++) {
+    const i = W(h.start + 2 * k), t = Math.max(0, (k * STEP_M - gap) / v - delay);
+    if (!cover) {
+      r.limit[k] = Math.max(r.limit[k], base[i] * 0.90);
+    } else {
+      const normal = normalPath.limit[k];
+      r.limit[k] = clamp(r.limit[k], normal - Math.min(2.2, t * 1.8), normal + Math.min(0.6, t));
+    }
+  }
 }
 function smoothOffsets(r, passes) {
   const tmp = pathScratch[5];
@@ -5982,11 +6009,12 @@ function smoothOffsets(r, passes) {
 }
 // Build a continuous way round the other car. Lateral changes have a physical
 // rate limit. Carry the previous command across replans to keep steering smooth.
+const MOVE_RATE = SNOWING ? 2.45 : WET ? 3.1 : 3.85;
 function shape(r, h, c, d, op, kind, side, wait) {
   const targetDev = op.lat - RL[op.idx], sep = WIDTH + (op.human ? 0.83 : 0.68);
   const leaving = wait * h.speed, attack = side !== 0 && kind !== 'swb' && kind !== 'defend';
   const apex = kind === 'swb' && d.switchEnd > along(c) ? d.switchApex - along(c) : h.apex;
-  const rate = (SNOWING ? 2.45 : WET ? 3.1 : 3.85) / Math.max(14, h.speed);
+  const rate = MOVE_RATE / Math.max(14, h.speed);
   r.start = c.idx; r.n = h.n;
   const prior = h.prior;
   r.d[0] = clamp(prior, c.lat - RL[c.idx] - 1.2, c.lat - RL[c.idx] + 1.2);
@@ -6020,7 +6048,9 @@ function shape(r, h, c, d, op, kind, side, wait) {
     const requested = onRoadLine(i, RL[i] + dest) - RL[i];
     r.d[k] = onRoadLine(i, RL[i] + approach(r.d[k - 1], requested, rate * STEP_M)) - RL[i];
   }
-  smoothOffsets(r, 5);
+  // Use a gentler transition on the faster approaches. At high speed
+  // even a small kink in the offset would demand an abrupt lift.
+  smoothOffsets(r, attack && h.speed > 30 ? 12 : 5);
   profile(r, h.sk, h.lim);
 }
 
@@ -6046,13 +6076,13 @@ function roadLat(r, s) {
 // less influence than the road we are about to occupy. Scores are in metres.
 function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
   const defend = kind === 'defend', passing = side && !defend && kind !== 'swb';
-  const dt = 0.125, n = h.n;
+  const dt = FORECAST_DT, n = h.n;
   const staying = !passing && gap > 0;
   let recent = 0, earned = false;
   let a = 0, b = gap, v = h.speed, u = speedOf(op), startU = u, penalty = 0, peak = -99;
   let steady = 0, closeTime = Infinity, near = 0, contact = false, blocked = false, overlap = false, t = 0, run = 0, mid = 0;
   const initial = op.ax || 0, braking = Math.max(4, SURF.decel);
-  for (let j = 0; j < 100 && Math.max(a, b) < h.span; j++) {
+  for (let j = 0; j < h.steps; j++) {
     const p = a / STEP_M, q = b / STEP_M, i = W(h.start + Math.round(a / DS)), l = W(h.start + Math.round(b / DS));
     const x = roadLat(r, a), y = roadLat(other, b), g = b - a, diff = y - x;
     const sa = readPath(r.slope, p, n), sb = readPath(other.slope, q, n);
@@ -6062,16 +6092,17 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
     const du = ACC[Math.min(160, Math.round(u * 2))] - G * GRADE[l] + (op.draft || 0) * P.cd * u * u / P.m * Math.max(0, 1 - t / 3);
     // Once clear, the driver can unwind towards the normal line. Staying
     // two abreast for the whole horizon would undervalue straight passes.
-    const cap = earned ? h.lim[i] : readPath(r.limit, p + dt * v / STEP_M, n);
-    let capO = readPath(other.limit, q + dt * u / STEP_M, n);
+    const cap = earned || p >= n ? h.lim[i] : Math.min(h.lim[i], readPath(r.limit, p + dt * v / STEP_M, n));
+    const uFloor = Math.max(0, u - braking * 1.45 * dt);
+    let capO = q >= n ? h.lim[l] : readPath(other.limit, q + dt * u / STEP_M, n);
     const known = op.pspd?.[l];
     if (known > 8 && op.human && t > 0.5) capO = lerp(capO, Math.min(capO + 2, known + 0.6), 0.65);
     if (responds && kind === 'defend') capO = Math.min(capO, h.lim[l] * 1.02);
-    u = Math.max(0, u - braking * 1.45 * dt, Math.min(capO, u + lerp(clamp(initial, -14, 6), du, ease01(t / 0.54)) * dt));
+    u = Math.max(uFloor, Math.min(capO, u + lerp(clamp(initial, -14, 6), du, ease01(t / 0.54)) * dt));
     let next = Math.min(cap, v + dv * dt);
     if ((gap < 0 || earned) && g < 0 && room < 0.3) {
       const left = -g - length - 0.85;
-      u = Math.max(0, Math.min(u, v + (left > 0 ? Math.sqrt(10 * left) : left * 1.45)));
+      u = Math.max(uFloor, Math.min(u, v + (left > 0 ? Math.sqrt(10 * left) : left * 1.45)));
     }
     if (g > 0 && ((kind === 'feint' && t < d.showFor + 0.8) || room < 0.22 || (staying && kind !== 'swb' && Math.abs(diff) < WIDTH + 0.75))) {
       const buffer = kind === 'swb' && a < h.brake ? 3 : 0.9;
@@ -6107,8 +6138,10 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
       next = Math.min(next, u * readPath(r.length, p, n) / readPath(other.length, q, n) + (g - length - 1) * 1.1);
     }
     v = Math.max(0, v - braking * 1.45 * dt, next);
-    a += v * dt * STEP_M / readPath(r.length, p, n);
-    b += u * dt * STEP_M / readPath(other.length, q, n);
+    const ownLength = earned || p >= n ? LINE_C.seg[i] + LINE_C.seg[W(i + 1)] : readPath(r.length, p, n);
+    const otherLength = q >= n ? LINE_C.seg[l] + LINE_C.seg[W(l + 1)] : readPath(other.length, q, n);
+    a += v * dt * STEP_M / ownLength;
+    b += u * dt * STEP_M / otherLength;
     t += dt;
     if (a > b + LENGTH) run += dt; else run = 0;
     if (passing && a > b + LENGTH + 2 && run > 0.25) earned = true;
@@ -6118,10 +6151,13 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
     if (room > 0.12) peak = Math.max(peak, a - b);
   }
   // Value an exit that can be converted into a pass and a lead that lasts.
-  const rel = a - b, deltaV = clamp(v - u, -7, 7);
+  const following = staying && kind !== 'swb';
+  const rel = following ? Math.min(-LENGTH, a - b) : a - b, deltaV = clamp(v - u, -7, 7);
   const place = 9 * clamp((rel + 3) / 8, 0, 1) + 4 * Math.min(1, run);
-  const progress = 0.52 * rel + 0.48 * mid + 0.72 * deltaV;
-  if (staying && kind !== 'swb') {
+  // A distant prediction is less certain. Its ability to overturn a
+  // near-term advantage falls as the length of the forecast increases.
+  const progress = mid + clamp(rel - mid, -15, 15) * Math.min(0.52, 2.4 / t) + 0.55 * deltaV;
+  if (following) {
     // Staying behind is the baseline. A prediction error on an opponent's
     // braking point must never award an overtake to a nose-to-tail path.
     return { value: Math.min(progress + Math.min(1.8, near), -LENGTH - 0.6) - penalty, rel, contact, overlap: false, blocked, deltaV, time: t };
@@ -6156,7 +6192,7 @@ function observe(d) {
     d.watch = null;
   }
 }
-function chooseRoute(c, d, o, g, speed, sk, defending) {
+function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
   const h = horizon(c, speed, sk), now = along(c);
   const sideNow = Math.sign(c.lat - o.lat), overlap = Math.abs(g) < LENGTH + 0.35 && Math.abs(c.lat - o.lat) > 1.4;
   const traffic = [];
@@ -6176,20 +6212,44 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
   const waiting = d.pullAt != null && d.opponent === o && !pressing;
   const forceOnly = c.force && c.force.cid !== h.cid && !(c.force.next && (c.force.cid + 1) % CORNERS.length === h.cid);
   h.prior = d.route && Math.abs(routeIndex(d.route, c.idx)) < 9 ? routeOffset(d.route, c.idx) : c.lat - RL[c.idx];
+  // A chasing group shares the tow. Swap order only when a quicker car
+  // can get fully clear on the straight before anyone has to brake.
+  const closing = speed - speedOf(o);
+  const runningPass = closing > 2.5 && !IN_CORNER[c.idx] && h.brake > speed * (0.7 + (g + LENGTH) / closing);
+  // Invert the following speed limit to estimate when the driver must lift.
+  // Leave time to move a car width before then, including steering response.
+  const clearGap = g - LENGTH - followMargin(speed) - Math.max(0, closing) ** 2 / FOLLOW_DECEL;
+  const liftIn = closing > 0 ? clearGap / closing : Infinity;
+  const movingTime = (WIDTH + 0.7) / MOVE_RATE + 0.38;
+  const run = !defending && !overlap && !IN_CORNER[c.idx] && !inSwitch && !forced &&
+    closing > 1.25 && speed > 20 && g > LENGTH + 0.85 && liftIn > -0.15 && liftIn < movingTime + 0.55 &&
+    h.brake > speed * (movingTime + 0.35) && o.in.brk < 0.15;
+  const building = pressing && simT < d.releaseUntil && closing > -0.45 && g < d.releaseGap + 0.35;
   const results = [];
   let best = null, baseline = null, covered = false;
   predict(normalPath, h, o, g, 0, 0);
   function consider(kind, side = 0, wait = 0) {
-    const pass = side && kind !== 'swb' && kind !== 'defend';
+    const pass = side !== 0 && kind !== 'swb' && kind !== 'defend';
+    if (cooperate && side && !overlap) {
+      if (kind !== 'tin' && kind !== 'tout') return;
+      if (wait || !(runningPass || (pressing && closing > 0 && h.brake > speed * 0.9))) return;
+    }
     if (forced && (pass || kind === 'swb') && kind !== forced && !(forced === 'dive2' && kind === 'dive')) return;
     if (overlap && pass && (side !== sideNow || kind === 'feint')) return;
     shape(trialPath, h, c, d, o, kind, side, wait);
     const line = rollout(h, trialPath, normalPath, o, g, kind, side, d, traffic, false);
     // A reaction depends on the side shown, when it is shown and what the
     // opponent has done before. Test both staying put and responding.
-    const reply = defending ? h.ins : kind === 'feint' ? -side : pass && !blocked ? side : h.ins;
-    predict(responsePath, h, o, g, reply, defending ? 0 : wait + 0.38);
-    const cover = rollout(h, trialPath, responsePath, o, g, kind, side, d, traffic, true);
+    let cover = line;
+    if (side) {
+      const reply = defending ? h.ins : kind === 'feint' ? -side : pass && !blocked ? side : h.ins;
+      // Once committed to the passing lane, allow the defender time to
+      // move across only until we expect to draw alongside.
+      const established = pressing && simT < d.releaseUntil && side * (c.lat - o.lat) > WIDTH;
+      const until = established && closing > 0 ? Math.max(0, g - LENGTH) / closing : Infinity;
+      predict(responsePath, h, o, g, reply, defending ? 0 : wait + 0.38, until);
+      cover = rollout(h, trialPath, responsePath, o, g, kind, side, d, traffic, true);
+    }
     let score = lerp(line.value, cover.value, responseWeight);
     const unsafe = line.contact || cover.contact;
     if (unsafe) {
@@ -6197,7 +6257,13 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
       if (pressing && c.tacSide === side) covered = true;
     }
     if ((pass || kind === 'swb' || kind === 'defend') && (unsafe || forceOnly)) return;
-    if (pass && !pressing && !overlap && !forced) {
+    // An early departure may get alongside before the next bend even if
+    // holding the same lane all the way through it would cost too much.
+    const towPass = kind === 'tin' || kind === 'tout';
+    const setUp = run && towPass && !wait && (line.closeTime < 3.4 || g - LENGTH < closing * 2.5) && trialPath.limit[1] >= speed - 0.4 &&
+      side * (readPath(trialPath.d, speed * movingTime / STEP_M, h.n) -
+              readPath(normalPath.d, speed * movingTime / STEP_M, h.n)) > WIDTH + 0.12;
+    if (pass && !pressing && !overlap && !forced && !setUp) {
       if (!line.overlap && !cover.overlap && speed - speedOf(o) < 2.5) return;
       if (!line.overlap && !cover.overlap) score -= 12;
       if (line.rel < -15 && cover.rel < -15) return;
@@ -6205,6 +6271,14 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
       if (line.closeTime > 6 && cover.closeTime > 6) score -= 5;
     }
     if (pass) {
+      const holdRun = building && side === c.tacSide && towPass && trialPath.limit[1] > speed - 1;
+      if (setUp || holdRun) {
+        // With room to fall back into the tow, trying the open lane only
+        // costs the first part of the move if the opponent covers it.
+        const fallback = baseline.score - 2 + Math.min(2, closing) + (holdRun ? 2.5 : d.nerve * 1.7);
+        score = Math.max(score, fallback);
+      }
+      if (run && wait > Math.max(0, liftIn - movingTime)) return;
       score -= 0.9 + wait * 0.85;
       if (waiting && d.side === side && Math.abs(wait - Math.max(0, d.pullAt - simT)) < 0.001) score += 1.4;
       if (pressing && (kind === 'feint' ? -side : side) === c.tacSide) score += simT - d.since < 1.1 ? 7 : 2.5;
@@ -6225,7 +6299,7 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
     if (kind === 'tow') score += 0.3;
     if (d.choice === kind && d.side === side) score += 0.75;
     if (forced && (pass || kind === 'swb') && !line.contact && !cover.contact) score += 500;
-    const option = { kind, side, wait, score, lead: line.rel, reply: cover.rel, unsafe: line.contact || cover.contact };
+    const option = { kind, side, wait, setUp, score, lead: line.rel, reply: cover.rel, unsafe: line.contact || cover.contact };
     results.push(option);
     if (!side && (!baseline || score > baseline.score)) {
       baseline = option;
@@ -6241,7 +6315,10 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
     if (h.turn && !DRILL && !overlap && h.brake > speed * 0.8 && h.entry < Math.max(150, 4 * speed)
         && DEF_OK[h.cid] && d.defended !== c.lap * CORNERS.length + h.cid && g < -LENGTH - 2) consider('defend', h.ins);
   } else {
-    consider('tow');
+    // A lateral offset copied from the leader across an apex can aim us
+    // at the far kerb just as we need to unwind the steering. Follow our
+    // own racing line through the bend and pick up the tow on exit.
+    if (!IN_CORNER[c.idx] || waiting) consider('tow');
     const into = h.brake < speed * 2.5 && h.turn && h.entry > -10;
     const clear = g > LENGTH + 0.8, onRun = speed - speedOf(o) > 1.6;
     if (inSwitch || (into && g < 18 && clear && now > d.switchEnd && h.entry > speed * 0.5 && h.lim[h.turn.apex] < speed * 0.92 &&
@@ -6270,7 +6347,7 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
   // Confirm a new opening on consecutive forecasts. Once alongside, act
   // immediately. A closing gap or a committed manoeuvre needs no such delay.
   const show = best.side && best.kind !== 'defend' && best.kind !== 'swb' && best.wait === 0;
-  if (show && !forced && !pressing && !overlap && !waiting && !baseline.unsafe && speed - speedOf(o) < 3.5
+  if (show && !best.setUp && !forced && !pressing && !overlap && !waiting && !baseline.unsafe && speed - speedOf(o) < 3.5
       && (d.lookSide !== best.side || d.opponent !== o)) {
     d.lookSide = best.side;
     best = baseline;
@@ -6281,6 +6358,10 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
   const was = c.tac, old = c.tacTgt, oldSide = c.tacSide;
   d.pullAt = best.wait > 0 ? simT + best.wait : null;
   const mv = best.kind, ready = best.wait === 0, attack = best.side && mv !== 'defend' && mv !== 'swb' && ready;
+  if (best.setUp && !pressing && attack) {
+    d.releaseUntil = simT + movingTime + 0.8;
+    d.releaseGap = g;
+  } else if (!attack || old !== o || best.side !== oldSide) d.releaseUntil = 0;
   if (mv === 'defend') {
     d.defended = c.lap * CORNERS.length + h.cid; d.defendUntil = now + h.exit;
     c.tac = 2;
@@ -6315,7 +6396,8 @@ function chooseRoute(c, d, o, g, speed, sk, defending) {
       (simT >= (d.recordAt || 0) || was !== c.tac || (attack && best.side !== oldSide))) {
     d.recordAt = simT + 0.8;
     trace.decisions.push([rk(trace.t, 1000), c.id, o.id, mv, best.side, rk(best.wait, 100), Math.round(h.span),
-      rk(best.lead, 10), rk(best.reply, 10), rk(responseWeight, 100), best.unsafe ? 1 : 0]);
+      rk(best.lead, 10), rk(best.reply, 10), rk(responseWeight, 100), best.unsafe ? 1 : 0,
+      h.steps * FORECAST_DT, rk(closing, 100), best.setUp ? 1 : 0]);
   }
   d.fallback = best.unsafe;
   d.choice = mv; d.side = mv === 'feint' ? -best.side : best.side;
@@ -6401,21 +6483,24 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     if (c.tac === 2 && me > d.defendUntil) c.tac = 0;
   } else {
     const mayRace = !c.gridHold && !c.pitGo && !c.finished && !calm && c.onRoad && vf > 7 && c.ghostT <= 0;
-    const chase = ahead && !ahead.human && c.chaseOf && c.chaseOf === ahead.chaseOf;
+    const partner = (o) => o && !o.human && c.chaseOf && c.chaseOf === o.chaseOf;
+    const chase = !!partner(ahead);
     const paired = fighting(c.tac) && ag > -LENGTH - 1 && ag < LENGTH + 1.5 && gapA > Math.max(0, ag - 0.1);
-    const holdDefence = c.tac === 2 && me < d.defendUntil && Math.abs(ag) < 30;
+    const holdDefence = c.tac === 2 && me < d.defendUntil && Math.abs(ag) < 30 && !partner(last);
     const threat = !DRILL && behind && gapB < 18 && gapB > LENGTH + 1 && !IN_CORNER[c.idx] && C && toStart < 170
-      && speedOf(behind) > speed - 1 && !chase && gapA > 20 && DEF_OK[cid];
+      && speedOf(behind) > speed - 1 && !partner(behind) && gapA > 20 && DEF_OK[cid];
     const pursue = ahead && gapA < Math.min(52, Math.max(26, speed * 1.25)) && (!chase || gapA < 12 || speed - speedOf(ahead) > 2);
     const o = mayRace && (paired || holdDefence ? last : threat ? behind : pursue ? ahead : null);
     if (o) {
       const defending = !!(holdDefence || (!paired && threat));
-      if (!holdDefence && (o !== last || simT >= d.due || defending !== d.defending || !d.route)) {
-        chooseRoute(c, d, o, signedGap(o, c), speed, pace, defending);
+      const cooperate = !!partner(o);
+      if (!holdDefence && (o !== last || simT >= d.due || defending !== d.defending || cooperate !== d.cooperate || !d.route)) {
+        d.cooperate = cooperate;
+        chooseRoute(c, d, o, signedGap(o, c), speed, pace, defending, cooperate);
       }
     } else {
       c.tac = 0; c.tacTgt = null; c.mv = null;
-      d.route = null; d.lookSide = 0; d.pullAt = null; d.fallback = false; d.opponent = null; d.choice = 'line'; d.due = 0;
+      d.route = null; d.lookSide = 0; d.pullAt = null; d.fallback = false; d.releaseUntil = 0; d.opponent = null; d.choice = 'line'; d.due = 0;
     }
   }
 
@@ -6444,6 +6529,31 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       else lo = Math.max(lo, o.lat + sep);
     }
     if (g <= 0 || forward < 0) continue;
+    // A car crossing back from beyond the verge can reach our lane
+    // before we catch it. Its speed along the road is only the forward
+    // component of its velocity. Leave room behind it at the merge.
+    if (!c.isPlayer && Math.abs(o.lat) > HW + 0.45 && g < 30) {
+      const inward = -Math.sign(dl) * (leftSpeed(o) - leftSpeed(c));
+      if (inward > 3) {
+        const mergeIn = Math.max(0.15, (Math.abs(dl) - sep) / inward);
+        const alongRoad = Math.max(0, o.vx * FX[o.idx] + o.vz * FZ[o.idx]);
+        const spare = g - length - followMargin(speed);
+        if (mergeIn < 0.95 && spare < (vf - alongRoad) * (mergeIn + 0.35)) {
+          follow = Math.min(follow, alongRoad + clamp(spare / (mergeIn + 0.35), -4, 3));
+        }
+      }
+    }
+    // When the racing line sweeps to our edge, leave time to slot back
+    // behind the other car if it is pulling clear. Waiting until the lanes
+    // actually meet can clip its rear corner even under full braking.
+    if (!c.isPlayer && beside && closing < 0.4 && speed > 12) {
+      const s = Math.sign(c.lat - o.lat), look = 1.25;
+      const i = W(o.idx + Math.round(ov * look / DS));
+      const room = (s > 0 ? EDGE_L[i] : EDGE_R[i]) - s * (RL[i] + 0.55 * (o.lat - RL[o.idx]));
+      if (room < sep + 0.4 && g - closing * look < length + 1.65) {
+        follow = Math.min(follow, ov - (length + 1.65 - g) / look);
+      }
+    }
     // A stopped car on our line, or one losing speed very rapidly.
     if ((ov < 5 || (ov < vf - 13 && (!o.onRoad || Math.abs(o.slipR) > 0.35))) && g < Math.max(22, vf * 1.45)
         && Math.abs(dl) < (c.avoidId === o.id ? 3.7 : 2.4) && g < hazardDist) { hazard = o; hazardDist = g; }
@@ -6454,20 +6564,22 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     // laterally until they meet at the apex. Compare their offsets from that
     // line where the faster car will catch the slower one.
     const offset = dl - (RL[o.idx] - RL[c.idx]);
-    const converging = closing > 7 && g > length && g - length < closing * 1.15 &&
-      Math.abs(offset + clamp(drift * time, -1.8, 1.8)) < sep;
+    const brakingTogether = !c.isPlayer && (o.ax < -3 || o.in.brk > 0.3) && o.onRoad;
+    const converging = closing > (brakingTogether ? 3 : 7) && g > length && g - length < closing * (c.isPlayer ? 1.15 : 1.3) &&
+      Math.abs(offset + clamp(drift * time, -1.8, 1.8)) < sep + (brakingTogether ? 0.7 : 0);
     const crossing = converging || Math.abs(future) < sep || dl * future < 0;
     const aligned = Math.abs(dl) < sep - 0.1 || (Math.abs(side) < sep - 0.08 && g < 9);
     const level = beside && Math.abs(side) > WIDTH + 0.04 + Math.min(0.36, angle * CAR_HL) && Math.abs(dl) > WIDTH;
     if (!level && (aligned || converging || (crossing && closing > 0.2 && g < length + 3 + Math.max(0, closing) * 1.15))) {
       const slip = o === c.tacTgt && fighting(c.tac);
-      const extra = (calm ? 2.2 : slip ? 0.62 : 0.55 + 0.017 * speed) + (c.tac === 4 && d.switchApex - me > 22 ? 1.6 : 0);
+      const extra = (calm ? 2.2 : slip ? 0.62 : followMargin(speed)) + (c.tac === 4 && d.switchApex - me > 22 ? 1.6 : 0);
       const forwardGap = g < 12 && Math.abs(side) < sep + 0.5 ? Math.min(forward, g) : g;
       const approachBend = IN_CORNER[c.idx] || LIM[W(c.idx + Math.round(speed * 0.75 / DS))] < vf * 0.94;
-      const room = forwardGap - length - extra - (approachBend && !slip ? 0.85 : 0);
+      const reserve = brakingTogether && !slip ? 0.65 + 0.25 * Math.max(0, closing) : 0;
+      const room = forwardGap - length - extra - (approachBend && !slip ? 0.85 : 0) - reserve;
       const brake = Math.min(0, o.ax || 0) * (g < 16 ? 0.34 : 0.16);
       // With both drivers braking, little grip is left to close a speed difference.
-      const decel = converging && o.ax < -4 ? 5 : 11;
+      const decel = (converging && o.ax < -4) || (brakingTogether && closing > 1.5) ? 5 : FOLLOW_DECEL;
       const cap = ov + brake + (room > 0 ? Math.sqrt(decel * room) : Math.max(-4, room * 1.35));
       follow = Math.min(follow, cap);
     }
@@ -8790,7 +8902,7 @@ function saveTrace() {
   if (!trace.rows.size) return;
   const order = ranked(), D = (i) => rk(i * DS, 10);
   const data = {
-    file: 'Windvale Rally trace', format: 2, ai: 'predictive rivals v1 (December 2026)', saved: new Date().toISOString(), raceStarted: trace.at,
+    file: 'Windvale Rally trace', format: 2, ai: 'predictive rivals v2 (December 2026)', saved: new Date().toISOString(), raceStarted: trace.at,
     track: TRACK.name, trackId: TRACK.id, lengthM: rk(TRACK_LEN, 10), points: N, pointSpacingM: rk(DS, 10000), halfWidthM: HW, laps: LAPS,
     rivals: matchOn && !mp ? 'Match' : LEVEL_NAMES[difficulty], drivingHelp: player.assist, damage: raceDamage, samplesPerSecond: 180 / TRACE_EVERY,
     guide: 't: seconds driven since the start; s: metres from the start line along the track centre; lat: metres left (+) or right (-) of the centre; ' +
@@ -8804,7 +8916,8 @@ function saveTrace() {
     cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
-    decisionColumns: ['t', 'car', 'opponent', 'route', 'side', 'waitSec', 'horizonM', 'leadIfLineM', 'leadIfResponseM', 'responseWeight', 'fallback'],
+    decisionColumns: ['t', 'car', 'opponent', 'route', 'side', 'waitSec', 'horizonM', 'leadIfLineM', 'leadIfResponseM', 'responseWeight', 'fallback',
+      'horizonSec', 'closingMps', 'earlyPull'],
     decisions: trace.decisions, touchColumns: ['t', 'carA', 'carB', 'peakDeltaV', 'endT'], touches: trace.touches,
     centre: { x: Array.from(TX, (v) => rk(v, 100)), z: Array.from(TZ, (v) => rk(v, 100)) }, racingLine: Array.from(RL, (v) => rk(v, 100)),
     corners: CORNERS.map((C) => ({ startM: D(C.a), apexM: D(C.apex), endM: D(C.b), inside: C.ins > 0 ? 'left' : 'right' })),

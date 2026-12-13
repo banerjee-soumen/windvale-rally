@@ -38,6 +38,11 @@ export async function check() {
         assert(typeof d.choice === 'string' && d.choice.length > 0, `Missing choice for ${c.name}`);
         if (d.evaluations > prior) {
           assert(d.options.length > 0 && d.options.every(x => [x.score, x.lead, x.reply].every(Number.isFinite)), 'Invalid forecast');
+          for (const option of d.options) {
+            if (!option.side) assert(option.lead === option.reply, 'Forecast a block before showing a side');
+            if (option.setUp) assert(!option.wait && !option.unsafe && ['tin', 'tout'].includes(option.kind), 'Invalid early pull-out');
+          }
+          if (d.cooperate) assert(d.choice !== 'defend', 'Defending against a partner during a chase');
           const r = d.route;
           for (let j = 0; j <= r.n; j++) {
             assert(Number.isFinite(r.d[j]) && r.limit[j] > 0 && Number.isFinite(r.limit[j]), 'Invalid route');
@@ -53,7 +58,8 @@ export async function check() {
     assert(Math.abs(w.raceT - 45) < 0.001 && w.trace.rows.size === w.cars.length, 'Incomplete race or trace disabled');
     assert(w.cars.every(c => w.along(c) > 100), 'A car failed to leave the grid');
     assert(closeReplans > 0, 'No repeated planning in traffic');
-    assert(w.trace.decisions.every(row => row.length === 11 && row.every((v, i) => i === 3 ? !!v : Number.isFinite(v))),
+    assert(w.trace.decisions.every(row => row.length === 14 && row[11] > 0 &&
+      (!row[13] || row[12] > 0) && row.every((v, i) => i === 3 ? !!v : Number.isFinite(v))),
       'Invalid recorded forecast');
     assert(w.trace.touches.every(row => row.length === 5 && row.every(Number.isFinite) && row[0] <= row[4]),
       'Invalid contact history');
