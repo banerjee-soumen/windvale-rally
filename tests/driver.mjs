@@ -96,3 +96,70 @@ export async function check() {
     reset();
   }
 }
+
+// Run from the same menu with checkPace(). Exercise a cautious driver on
+// the back row, including a long straight where corner speed alone won't help.
+export function checkPace() {
+  const w = window.__wv;
+  if (w?.state !== 'menu' || w.mp) throw new Error('Open the single-player menu first');
+  const previous = document.querySelector('#rivalsSeg [aria-checked="true"]');
+  const before = { ...w.STATS }, starts = [];
+  function assert(ok, message) {
+    if (!ok) throw new Error(`${w.TRACK.id} ${w.raceT.toFixed(2)}s ${message}`);
+  }
+  function start(level) {
+    w.setState('menu');
+    document.getElementById('d' + level).click();
+    w.setRoster([0], 0);
+    w.resetRace();
+    assert(w.MATCH.active && w.MATCH.gap == null && w.MATCH.speed == null, 'Adaptive pace did not reset');
+    w.player.auto = true;
+    w.player.skill = w.player.skillNow = 0.45;
+    w.setState('race');
+  }
+  try {
+    let nerves;
+    for (let level = 0; level < 4; level++) {
+      start(level);
+      const rivals = w.cars.filter(c => !c.human);
+      const pace = rivals[0].skillNow;
+      assert(Number.isFinite(pace) && pace > (starts.at(-1) ?? 0), 'Opening speeds out of order');
+      starts.push(pace);
+      w.ff(1);
+      const current = rivals.map(c => c.driver.nerve);
+      assert(current.every((n, i) => Number.isFinite(n) && (!nerves || nerves[i] === n)), 'Racecraft changed with opening pace');
+      nerves = current;
+    }
+    start(0);
+    const opening = w.MATCH.k, p = w.player;
+    let near = 0, count = 0, slowest = opening, adjusted = false;
+    for (let frame = 0; frame < 7200; frame++) {
+      const prior = w.MATCH.k;
+      w.ff(1 / 60); // One pace update, before a subsequent off-road hold can clear the gap
+      if (w.MATCH.k !== prior) {
+        // The signed gap is negative when the nearest rival is ahead.
+        assert((w.MATCH.k - prior) * w.MATCH.gap > 0, 'Pace change widened the measured gap');
+        adjusted = true;
+      }
+      slowest = Math.min(slowest, w.MATCH.k);
+      if (frame % 3 !== 2) continue;
+      const speed = Math.hypot(p.vx, p.vz);
+      if (speed > 18) { p.vx *= 18 / speed; p.vz *= 18 / speed; }
+      if (w.raceT < 20) continue;
+      count++;
+      if (w.cars.some(c => c !== p && Math.abs(w.along(c) - w.along(p)) < 36)) near++;
+    }
+    const endPace = w.MATCH.k;
+    assert(adjusted, 'Field pace never changed');
+    assert(near > count / 2, 'A cautious driver lost the field');
+    start(0);
+    assert(w.MATCH.k === opening, 'Retry inherited the last race pace');
+    return { track: w.TRACK.id, starts, slowest, endPace, nearFraction: near / count };
+  } finally {
+    w.setState('menu');
+    previous?.click();
+    w.setRoster([0], 0);
+    Object.assign(w.STATS, before);
+    w.resetRace();
+  }
+}
