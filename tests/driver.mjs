@@ -1,4 +1,4 @@
-// From the menu in a fresh ?ai=new&trace=on tab, served over HTTP, run
+// From the menu in a fresh ?trace=on tab, served over HTTP, run
 // await (await import('./tests/driver.mjs')).check()
 export async function check() {
   const w = window.__wv;
