@@ -4738,7 +4738,7 @@ const torque = (rpm) => { const x = (rpm - 4600) / 3600; return Math.max(150, 27
 // (for the trajectory forecasts: guessing it, rivals reckoned they could out-accelerate the player down Spa's Kemmel straight)
 const ACC = new Float32Array(161);
 for (let k = 0; k <= 160; k++) { const v = k / 2; let f = 0; for (let g = 0; g < GEARS.length; g++) { const rpm = Math.max(IDLE, v * GEARS[g] * RPM_K); if (rpm < REDLINE) f = Math.max(f, (torque(rpm) * GEARS[g] * FINAL * 0.88) / P.rw); } ACC[k] = Math.min(6, f / P.m) - (P.cd * v * v + SURF.crr * v) / P.m; }
-// each car's own numbers for the driving (stepCar): every car has the standard ones, except the Roadster+
+// The Buggy and Original keep the standard setup. The Roadster and Bubble trade tyre grip for engine torque.
 const CAR_STD = { P, mu: 1, down: SURF.down, brake: SURF.brake, gears: GEARS, final: FINAL, rpmK: RPM_K, torque, front: 0, shift: 0.2, lift: 0, steerMin: 0 };
 // The Roadster+ (December 2026, a joke for the Eifel: in the menu only with ?crazy in the link). A Roadster with a big wing and
 // the numbers of the record car that lapped the real Nordschleife in 5:19.5 in 2018: 900 kg with its driver, about 1,180
@@ -4763,11 +4763,16 @@ function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, ol = true) {
   if (ol) m.add(new THREE.Mesh(g, OL_CAR));
   return m;
 }
-// The cars' looks (December 2026). Four bodies to choose from (the last, Original, the game's first car), all drawn over the same car: only the look changes. The
-// wheels stand in the same places and are the same size, the body fits the same length and width, and the driver sits in the
-// same spot, so the driving, the bumps between cars and the in-car camera are exactly as they were. Everyone has the Buggy
-// unless they pick another in the menu; computer rivals always drive the Buggy.
-const CAR_LOOKS = ['buggy', 'roadster', 'rplus', 'bubble', 'original']; // (Original: the first car, the blocky cab, back at the player's wish. rplus: the Roadster+, see CAR_RP)
+// The bodies share the same wheel positions, collision dimensions and driver's seat.
+const CAR_PHYSICS = {
+  buggy: CAR_STD,
+  roadster: { ...CAR_STD, mu: 0.98, torque: (rpm) => torque(rpm) * 1.04 },
+  rplus: CAR_RP,
+  bubble: { ...CAR_STD, mu: 1.02, torque: (rpm) => torque(rpm) * 0.96 },
+  original: CAR_STD,
+};
+const CAR_LOOKS = Object.keys(CAR_PHYSICS);
+const RIVAL_LOOKS = ['roadster', 'buggy', 'bubble'];
 const cleanLook = (v) => (CAR_LOOKS.includes(v) ? v : 'buggy');
 let myLook = cleanLook(store.get('windvale.car', 'buggy')); // (your pick, kept on this device)
 if (myLook === 'rplus' && !CRAZY) myLook = 'roadster'; // (without ?crazy, the Roadster+ picked earlier stands in as a plain Roadster: kept for the next ?crazy)
@@ -5243,7 +5248,7 @@ return function buildCarMesh(s, look = 'buggy') {
 })();
 // give a car another look: its old model is taken away and a new one put where it stood (only between races)
 function setCarLook(c, look) {
-  look = cleanLook(look); c.phy = look === 'rplus' ? CAR_RP : CAR_STD; // (the Roadster+ drives as it looks)
+  look = cleanLook(look); c.phy = CAR_PHYSICS[look];
   if (c.look === look) return;
   const old = c.mesh, mesh = buildCarMesh(c.spec, look);
   mesh.root.position.copy(old.root.position); mesh.root.quaternion.copy(old.root.quaternion); mesh.root.visible = old.root.visible;
@@ -5282,17 +5287,20 @@ const GRID_SLOTS = [{ back: 4, lane: 3.3 }, { back: 4, lane: -3.3 }, { back: 10,
 // The computer drives the cars nobody has, fastest rivals first
 const SEAT_CAR = [3, 4, 0, 1, 2, 5], AI_ORDER = [0, 1, 4, 2, 5];
 let cars = [], player = ALL[3];
+// Draw once per race, indexed by car id so the host and guests see the same rivals.
+function randomRivalLooks() { return ALL.map(() => RIVAL_LOOKS[Math.floor(Math.random() * RIVAL_LOOKS.length)]); }
 // who is on the grid. seats: the seats people have; mySeat: this computer's; rivals: whether computer rivals fill the
 // other places, up to six cars. The host's computer drives the rivals, each person's computer drives their own car,
 // and every other car is "remote": moved by the updates that come over the link
-function setRoster(seats, mySeat, rivals = true) {
+function setRoster(seats, mySeat, rivals = true, rivalLooks = []) {
   const people = seats.map((s) => ALL[SEAT_CAR[s]]);
   cars = [...(rivals ? AI_ORDER.map((id) => ALL[id]).filter((c) => !people.includes(c)) : []), ...people];
   player = ALL[SEAT_CAR[mySeat]];
   for (const c of ALL) {
     c.active = cars.includes(c); c.mesh.root.visible = c.active; c.skid.fill(null);
     c.isPlayer = c === player; c.human = people.includes(c); c.seat = c.human ? seats[people.indexOf(c)] : -1;
-    setCarLook(c, c.isPlayer ? myLook : c.human ? mp?.looks?.[c.seat] : 'buggy');
+    if (c.human) setCarLook(c, c.isPlayer ? myLook : mp?.looks?.[c.seat]);
+    else if (c.active) setCarLook(c, RIVAL_LOOKS.includes(rivalLooks[c.id]) ? rivalLooks[c.id] : 'buggy');
     c.remote = c.active && c !== player && (mySeat !== 0 || c.human);
     c.net.has = false; c.net.lag = 0; c.net.q = 0;
   }
@@ -5321,7 +5329,7 @@ function surfaceUnder(c) {
   c.onRoad = Q.dist < HW + 0.25 || c.pitRoad > 0 || c.kerb || (APRON_W[c.idx] > 0 && APRON_SD[c.idx] * c.lat > 0 && al < HW + APRON_W[c.idx] + 0.25) || ((WALL[c.idx] & (c.lat > 0 ? 1 : 2)) !== 0 && al < WALL_IN + 0.6); // the strip by a wall is paved too
 }
 function stepCar(c, dt) {
-  // this car's own numbers: in here P, the gears and the engine are this car's (the standard ones, or the Roadster+'s)
+  // Use this car's own chassis, gears and engine.
   const K = c.phy, P = K.P, GEARS = K.gears, RPM_K = K.rpmK, FINAL = K.final, torque = K.torque;
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
   const vf = c.vx * sy + c.vz * cy, vl = c.vx * cy - c.vz * sy;
@@ -7923,7 +7931,7 @@ function beginRace() {
   $('posOf').textContent = `of ${cars.length}`; setText('lapTxt', `1 / ${LAPS}`);
   renderer.domElement.focus?.();
 }
-function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0); shuffleGrid(); beginRace(); }
+function startRace() { if (mp) return; goFull(); if (tiltOn) enableTilt(true); saveSettings(); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen); setRoster([0], 0, true, randomRivalLooks()); shuffleGrid(); beginRace(); }
 function loadSettings() {
   const s = store.get('windvale.settings', null);
   if (s) { setDifficulty(levelFrom(s)); assistOn = s.assist !== false; $('assist').checked = assistOn; damageOn = s.damage === true; $('damage').checked = damageOn; lineOn = s.showLine !== false; $('rline').checked = lineOn; mirrorOn = s.mirror !== false; $('mirrorOn').checked = mirrorOn; fpsOn = s.fps === true; $('fpsOn').checked = fpsOn; showFps(); loadAssists(s); rumbleOn = s.rumble !== false; $('rumbleOn').checked = rumbleOn; wearOn = s.wear === true; $('wearOn').checked = wearOn; fuelOn = s.fuel === true; $('fuelOn').checked = fuelOn; setRaceLen(s.len); tiltOn = s.tilt === true; $('tiltOn').checked = tiltOn; }
@@ -8587,8 +8595,9 @@ function hostStart() {
   const rivals = rivalPick >= 0; if (rivals) difficulty = rivalPick;
   const seats = [0, ...ready.map((g) => g.seat)].sort((a, b) => a - b);
   for (const g of my.guests) { g.inRace = g.hello; g.pack = null; g.packNew = false; }
-  my.names[0] = myName; my.looks[0] = myLook; setRoster(seats, 0, rivals); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen);
-  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, looks: my.looks, you: g.seat }, true);
+  const rivalLooks = rivals ? randomRivalLooks() : undefined;
+  my.names[0] = myName; my.looks[0] = myLook; setRoster(seats, 0, rivals, rivalLooks); raceDamage = damageOn; raceWear = wearOn; raceFuel = fuelOn; LAPS = lapsFor(TRACK.id, raceLen);
+  for (const g of ready) guestSend(my, g, { t: 'start', n: my.raceNo, rivals, diff: difficulty, dmg: raceDamage, wear: raceWear, fuel: raceFuel, laps: LAPS, seats, names: my.names, looks: my.looks, rivalLooks, you: g.seat }, true);
   beginRace();
 }
 function hostToLobby() { if (!mp) return toMenu(); mp.inRace = false; sendLobby(true); showLobby('host'); refreshLobby(); }
@@ -8743,7 +8752,7 @@ function guestStart(d) {
   if (d.names && typeof d.names === 'object') for (const s of seats) my.names[s] = cleanName(d.names[s]);
   if (d.looks && typeof d.looks === 'object') for (const s of seats) my.looks[s] = cleanLook(d.looks[s]);
   difficulty = clamp(d.diff | 0, 0, 2); raceDamage = d.dmg === true; raceWear = d.wear === true; raceFuel = d.fuel === true; LAPS = d.laps ? clamp(d.laps | 0, 1, MAX_LAPS) : TRACK.laps;
-  setRoster(seats, you, !!d.rivals);
+  setRoster(seats, you, !!d.rivals, Array.isArray(d.rivalLooks) ? d.rivalLooks : []);
   beginRace();
   cdT = Math.max(1, 3.6 - my.lag); // line up "Go!" with the host's, allowing for the time the message took
 }
