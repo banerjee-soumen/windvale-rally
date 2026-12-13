@@ -6606,6 +6606,31 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
 function clearDriver(c) {
   c.driver = null; c.tac = 0; c.tacC = -1; c.avoidId = -1; c.tacTgt = null; c.mv = null; c.tacSide = 0; c.lineId = 0;
 }
+// Track offsets are measured at different stations. In a bend two cars may
+// be door to door even when those offsets differ by less than a car width.
+function trafficPair(c, o, g, vf, ov, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw)) {
+  const dx = o.x - c.x, dz = o.z - c.z;
+  const side = dx * cy - dz * sy, forward = dx * sy + dz * cy;
+  const sin = Math.sin(o.yaw - c.yaw), angle = Math.abs(sin);
+  const sep = WIDTH + 0.34 + Math.min(0.55, angle * CAR_HL);
+  const length = LENGTH + CAR_HW * angle;
+  const beside = Math.abs(forward) < length + 0.45 && Math.abs(g) < length + 1.2 && Math.abs(side) > 1.15;
+  const arriving = g < 0 && g > -length - Math.max(0, ov - vf) * 0.58 && Math.abs(side) > 1.35;
+  // Test the lateral axes of both bodies, allowing for a few centimetres
+  // of overlap before the contact solver runs. A nose at a rear bumper
+  // still needs room to brake in behind.
+  const cos = Math.cos(o.yaw - c.yaw);
+  const overlap = LENGTH - Math.max(Math.abs(forward), Math.abs(forward * cos + side * sin));
+  const lateral = Math.max(Math.abs(side), Math.abs(side * cos - forward * sin));
+  const clearance = lateral - CAR_HW * (1 + cos) - CAR_HL * angle;
+  const established = beside && cos > 0.94 && overlap > 0.7 && clearance > -0.09;
+  const level = established || (beside && Math.abs(side) > WIDTH + 0.04 + Math.min(0.36, angle * CAR_HL) && Math.abs(o.lat - c.lat) > WIDTH);
+  // Reserve space for the other driver. Once we have earned our lane,
+  // a squeeze can close the buffer but cannot move the boundary past us.
+  const bound = side > 0 ? o.lat - sep : o.lat + sep;
+  const limit = !established ? bound : side > 0 ? Math.max(c.lat, bound) : Math.min(c.lat, bound);
+  return { side, forward, sep, length, beside, arriving, limit, level, established, clearance };
+}
 function racecraft(c, vf, speed, sk, sy, cy, dt) {
   packs();
   const me = along(c), calm = c.lap === 0 && me < CALM_END && raceT < 16;
@@ -6613,6 +6638,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   const LIM = limits(-1, sk);
   let ahead = null, behind = null, gapA = Infinity, gapB = Infinity;
   let follow = Infinity, lo = Math.min(-EDGE_R[c.idx], RL[c.idx]), hi = Math.max(EDGE_L[c.idx], RL[c.idx]);
+  let inwardRoom = Infinity, crossingLane = false;
   let hazard = null, hazardDist = Infinity;
   const legal = (o) => o !== c && !o.inPit && !(o.ghostT > 0) && Math.abs((o.y - TY[o.idx]) - (c.y - TY[c.idx])) < 3;
   for (const o of cars) {
@@ -6704,7 +6730,7 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   const route = d.route;
   // Compare the current edge and nearby cars with the planned position
   // here. A future offset on a sweeping line belongs to a different point.
-  const pred = route ? routeOffset(route, route.late ? c.idx : W(c.idx + Math.round(speed * 0.42 / DS))) : 0;
+  const pred = route ? routeOffset(route, c.idx) : 0;
   let want = c.pitGo ? PITROAD.side * (HW - 2.2) : c.gridHold ? c.slot.lane : RL[c.idx] + pred;
   let onLine = !c.gridHold && !c.pitGo;
   if (c.isPlayer) {
@@ -6716,17 +6742,20 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
     if (!legal(o)) continue;
     const g = signedGap(o, c);
     if (g < -16 || g > Math.max(40, speed * 2.4)) continue;
-    const dx = o.x - c.x, dz = o.z - c.z;
-    const side = dx * cy - dz * sy, forward = dx * sy + dz * cy;
     const ov = Math.max(0, o.vx * Math.sin(o.yaw) + o.vz * Math.cos(o.yaw)), closing = vf - ov;
-    const dl = o.lat - c.lat, angle = Math.abs(Math.sin(o.yaw - c.yaw));
-    const sep = WIDTH + 0.34 + Math.min(0.55, angle * CAR_HL);
-    const length = LENGTH + CAR_HW * angle;
-    const beside = Math.abs(forward) < length + 0.45 && Math.abs(g) < length + 1.2 && Math.abs(side) > 1.15;
-    const arriving = g < 0 && g > -length - Math.max(0, -closing) * 0.58 && Math.abs(side) > 1.35;
+    const dl = o.lat - c.lat;
+    const { side, forward, sep, length, beside, arriving, limit, level, established, clearance } = trafficPair(c, o, g, vf, ov, sy, cy);
     if ((beside || arriving) && Math.abs(side) < sep + 1.65) {
-      if (side > 0) hi = Math.min(hi, o.lat - sep);
-      else lo = Math.max(lo, o.lat + sep);
+      if (side > 0) hi = Math.min(hi, limit);
+      else lo = Math.max(lo, limit);
+      if (established) {
+        if (c.lat * side < 0) inwardRoom = Math.min(inwardRoom, Math.max(0, clearance));
+        // A route can start in our lane and steer across a neighbour.
+        if (route) {
+          const change = routeOffset(route, W(c.idx + Math.round(speed * 0.35 / DS))) - pred;
+          if (Math.sign(side) * change > Math.max(0, clearance) + 0.03) crossingLane = true;
+        }
+      }
     }
     if (g <= 0 || forward < 0) continue;
     // A car crossing back from beyond the verge can reach our lane
@@ -6769,7 +6798,6 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
       Math.abs(offset + clamp(drift * time, -1.8, 1.8)) < sep + (brakingTogether ? 0.7 : 0);
     const crossing = converging || Math.abs(future) < sep || dl * future < 0;
     const aligned = Math.abs(dl) < sep - 0.1 || (Math.abs(side) < sep - 0.08 && g < 9);
-    const level = beside && Math.abs(side) > WIDTH + 0.04 + Math.min(0.36, angle * CAR_HL) && Math.abs(dl) > WIDTH;
     if (!level && (aligned || converging || (crossing && closing > 0.2 && g < length + 3 + Math.max(0, closing) * 1.15))) {
       const slip = o === c.tacTgt && fighting(c.tac);
       const extra = (calm ? 2.2 : slip ? 0.62 : followMargin(speed)) + (c.tac === 4 && d.switchApex - me > 22 ? 1.6 : 0);
@@ -6799,18 +6827,37 @@ function racecraft(c, vf, speed, sk, sy, cy, dt) {
   }
   const squeezed = lo > hi, raw = want;
   want = squeezed ? onRoadLat(c.idx, (lo + hi) * 0.5) : clamp(want, lo, hi);
-  const held = squeezed || Math.abs(want - raw) > 0.03;
+  const held = squeezed || crossingLane || Math.abs(want - raw) > 0.03;
   c.wantLat = want; c.wantWhy = hazard ? 'avoid' : held ? 'room' : c.tac ? 'plan' : 'line';
   const use = route && onLine && !held && !c.errW && !d.fallback ? route : null;
   const labDef = c.isPlayer && c.tac === 2;
   return { route: use, wantLat: want, dev: want - (labDef ? DRL : RL)[c.idx], onLine: onLine && !held,
-    beside: !!c.tac || !!route, def: labDef, pace, alongside: held && onLine && !squeezed, follow, squeezed,
-    moveFast: held || !!hazard || fighting(c.tac) };
+    beside: !!c.tac || !!route, def: labDef, pace, alongside: held && onLine, follow, squeezed,
+    inwardRoom, moveFast: held || !!hazard || fighting(c.tac) };
 }
 // how a rival works the pedals: how far ahead it looks for the next speed limit (s), how hard it brakes for being too fast,
 // how much cornering holds the throttle back (the better the driver, the less: by difficulty), and how much rear slip makes it lift
 // Brake firmly from high speed while straight, then release as grip shifts to cornering.
 const AIT = { look: 0.5, brk: 0.3, thrOff: [1.5, 1.6, 1.7], thrK: [1.4, 1.0, 0.7], slip: 0.16, slipF: 0.105, yawK: 0.12, shortBrk: 0 };
+function steerPath(c, plan, j, rate) {
+  const LN = plan.def ? DRL : RL;
+  if (plan.route) {
+    c.dev = routeOffset(plan.route, c.idx);
+    c.hold = RL[j] + routeOffset(plan.route, j);
+  } else if (c.errW > 0) {
+    c.dev = approach(c.dev, c.errSide * 2.5, rate * 1.4);
+    c.hold = LN[j] + c.dev;
+  } else if (plan.onLine || plan.alongside) {
+    // Apply clearance here and carry the offset along the curve, even
+    // as the racing line sweeps across the road ahead.
+    c.dev = approach(c.dev, plan.dev, rate);
+    c.hold = LN[j] + c.dev;
+  } else {
+    // Grid lanes, pit entry and obstacle avoidance use a fixed road position.
+    c.hold = approach(c.hold, plan.wantLat, rate);
+    c.dev = c.hold - LN[j];
+  }
+}
 function aiTarget(c, dt) {
   const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), vf = c.vx * sy + c.vz * cy, speed = Math.hypot(c.vx, c.vz);
   // c.dev: how far this rival means to be from the racing line at the point it aims for (0 on it), as its racecraft decides.
@@ -6823,13 +6870,7 @@ function aiTarget(c, dt) {
   if (lid !== c.lineId) { c.dev += (c.lineId ? DRL : RL)[j] - LN[j]; c.lineId = lid; } // (switching lines: no jump in where it aims)
   const wide = c.errW > 0; // (a mistake: running wide out of a corner, over the edge of the road)
 
-  if (plan.route) {
-    c.dev = routeOffset(plan.route, c.idx);
-    c.hold = RL[j] + routeOffset(plan.route, j);
-  }
-  else if (wide) { c.dev = approach(c.dev, c.errSide * 2.5, rate * 1.4); c.hold = LN[j] + c.dev; }
-  else if (plan.onLine) { c.dev = approach(c.dev, plan.dev, rate); c.hold = LN[j] + c.dev; }
-  else { c.hold = approach(c.hold, plan.wantLat, rate); c.dev = c.hold - LN[j]; }
+  steerPath(c, plan, j, rate);
   // (held a car's width off its line by a car alongside, it follows the line's shape that far off it, moving across with the
   // other car, at the speeds of a path beside the line: as two cars go side by side through a bend. Holding one place across
   // the road instead, at a fixed lane's speeds, a rival beside the player into Spa's Eau Rouge braked to 85 km/h and spun)
@@ -6838,14 +6879,23 @@ function aiTarget(c, dt) {
   const vLat = c.vx * NX[c.idx] + c.vz * NZ[c.idx], lineV = ((LN[W(c.idx + 2)] - LN[W(c.idx - 2)]) / (4 * DS)) * vf;
   const aimRate = plan.route?.late ? clamp(lineV +
     (routeOffset(plan.route, W(c.idx + 2)) - routeOffset(plan.route, c.idx)) * vf / (2 * DS), Math.min(0, lineV), Math.max(0, lineV)) : lineV;
-  const drift = (vLat - aimRate) * Math.sign(c.lat), room = (KERB[c.idx] & (c.lat > 0 ? 1 : 2) ? HW + 1.2 : HW) - Math.abs(c.lat), edgeRisk = drift > 0.5 ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
+  const side = Math.sign(c.lat), drift = (vLat - aimRate) * side;
+  const room = (KERB[c.idx] & (side > 0 ? 1 : 2) ? HW + 1.2 : HW) - Math.abs(c.lat);
+  // A parallel path can run out of road even with zero drift relative to
+  // the line. Allow time to arrest the outward motion before the verge.
+  const outside = clamp((side * (c.lat - LN[c.idx]) - 0.5) / 1.5, 0, 1);
+  const driftRisk = drift > 0.5 ? clamp((drift * 0.8 - room) / 1.5, 0, 1) : 0;
+  const sweepRisk = side * vLat > 0.5 ? outside * clamp((side * vLat * 0.55 - room) / 1.5, 0, 1) : 0;
+  const edgeRisk = Math.max(driftRisk, sweepRisk);
   const WIDE_LIM = HW - 0.3; // (running wide: out to here, the outside wheels some 0.5 m over the edge, no further)
-  const aim = wide ? clamp(LN[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk, -WIDE_LIM, WIDE_LIM) : clamp(LN[j] + c.dev - Math.sign(c.lat) * 3 * edgeRisk, -Math.max(EDGE_R[j], -LN[j]), Math.max(EDGE_L[j], LN[j])); c.edgeRisk = edgeRisk; // (out to the line itself, where it rides a kerb; edgeRisk kept for testing)
+  c.edgeRisk = edgeRisk;
   // steering: along the path it means to follow (tgt: its place across the road at each point, the line plus its offset,
   // or the place it holds, kept as the aim above is), turning as much as that path bends just ahead, a quarter of a second
   // on (so the wheels are turned in time), plus a correction for how far it is off the path and for the way it is heading
   // against the path's way. Like a real driver placing the car, not aiming at a point 20 m ahead and cutting the corner
-  const pull = Math.sign(c.lat) * 3 * edgeRisk;
+  // Limit the correction for a parallel sweep to the available space.
+  // Still counter a slide away from our own line.
+  const pull = side * Math.max(3 * driftRisk, Math.min(1.5 * sweepRisk, plan.inwardRoom));
   const tgt = (i) => {
     const desired = plan.route ? RL[i] + routeOffset(plan.route, i) : plan.onLine || wide || plan.alongside ? LN[i] + c.dev : c.hold;
     return clamp(desired - pull, wide ? -WIDE_LIM : -Math.max(EDGE_R[i], -LN[i]), wide ? WIDE_LIM : Math.max(EDGE_L[i], LN[i]));
@@ -6935,7 +6985,9 @@ function aiTarget(c, dt) {
   // is short of the turn it wants (only lift: braking there too, at the tyres' limit, took grip from the front and let the back
   // slide, and up Spa's Raidillon the whole field dabbed the brakes where it could stay nearly flat)
   else if (short > 0.05 && vf > 8) { const k = clamp((short - 0.05) * 8, 0, 1); c.in.thr *= 1 - k; c.in.brk = Math.max(c.in.brk, AIT.shortBrk * k); }
-  if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * edgeRisk); } // running out of road
+  // Lift for a sweep towards the edge. Reserve braking for a drift off
+  // the intended path so the front tyres can keep turning.
+  if (edgeRisk > 0 && vf > 8) { c.in.thr *= 1 - edgeRisk; c.in.brk = Math.max(c.in.brk, 0.35 * driftRisk); }
   if (c.errT > 0) { c.errT -= dt; c.in.thr = 0; } // a fluffed exit
   if (c.errW > 0) c.in.thr *= 0.5; // (running wide, it eases off)
   if (vf < -1) { c.in.thr = 1; c.in.brk = 0; }
@@ -9325,6 +9377,7 @@ addEventListener('resize', onResize); onResize();
 window.__wv = { STATS, ALL, DVL, DIVE_COST, IN_CORNER, PACK, CATCH, CATCHUP, ACC, MOVES, coverAll, MATCH, placeCar, LINE_APEX, along, BOLD, CAR_HL, get cars() { return cars; }, get player() { return player; }, get mp() { return mp; }, get raceT() { return raceT; }, get simT() { return simT; }, rngBurn(n) { for (let k = 0; k < n; k++) rng(); }, // (tests: a different run of chances)
   keys, renderer, scene, camera, camState, SFX, get state() { return state; }, N, DS, TRACK_LEN, JUMP, TRACK, XING, WALL, BANK_S, BANKH, BANKN, APRON_W, APRON_SD, crossSlope, gridH: (x, z) => gridSample(H, x, z), heightAt, TX, TZ, TY, KAP, KERB, get PROFILE() { return PROFILE; }, GRADE, obsGrid, tilt, touch, startPit, get PITROAD() { return PITROAD; }, pitRoadAt, tyreGrip, lapsFor, get pitView() { return pitView; }, setWearFuel: (w, f, l) => { raceWear = w; raceFuel = f; LAPS = l; }, brakeHelp, BRAKE_HELP, BRAKE_LV, STEER_LV, setAssists, feelMix, selectCard, RL, get RL_BAKED() { return RL_BAKED; }, TRACK_FP, KERB_PAD, LINE_L, LINE_R, NX, NZ, SURF, P, GEARS, FINAL, RPM_K, torque, CAR_HW, KERB_IN, HW, COB_: COB, get DRL() { return DRL; }, DEF_LAT, DEF_COST, DEF_OK, RL_LIM, EDGE_L, EDGE_R, limits, laneLimit, sideLimit, CORNERS, NEXT_C, GATES, AIT, ERR_CHANCE, LAKE, heightAt, ZONE, COB, WALL, CP_IDX, townAt, oldTown, physicsStep, updateRace, resetRace, setState: (s) => { state = s; },
   hostRace, hostStart, joinRace, leaveFriend, enterRoom, roomGo, castVote, roomPick, voteList, get roomCode() { return roomCode; }, PID, setRivalsUI, setRoster, beginRace, trace, saveTrace,
+  trafficPair, steerPath,
   tick(frames, dt = 1 / 60) { for (let i = 0; i < frames; i++) stepFrame(dt); return raceT; },
   ff(secs) { for (let s = 0; s < secs * 180; s++) { physicsStep(DT); if (state === 'race' || state === 'finished') raceT += DT; if (s % 3 === 0) updateRace(DT * 3); } if (resultsT > 0) resultsT = 0.01; return raceT; } };
 function start(data) {

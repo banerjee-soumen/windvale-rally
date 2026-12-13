@@ -97,6 +97,63 @@ export async function check() {
   }
 }
 
+// Run checkTraffic() from the menu. These cases use local car poses and leave the race untouched.
+export function checkTraffic() {
+  const w = window.__wv;
+  if (w?.state !== 'menu' || w.mp) throw new Error('Open the single-player menu first');
+  function assert(ok, message) {
+    if (!ok) throw new Error(`${w.TRACK.id} ${message}`);
+  }
+  const origin = { x: 0, z: 0, yaw: 0, lat: 0 };
+  const ahead = w.trafficPair(origin, { ...origin, z: 4.5 }, 4.5, 24, 20);
+  assert(!ahead.beside && !ahead.level, 'Same-lane follower exempted from braking');
+
+  for (const sign of [-1, 1]) {
+    // Riviera T1, lap 2, 78.20 s, and its mirror. The centres are only 1.77 m
+    // apart across the road but about 2.1 m apart across the cars' headings.
+    const pair = w.trafficPair({ ...origin, yaw: sign * 2.22, lat: sign * 0.77 },
+      { x: sign * 2.3, z: 0.9, yaw: sign * 2.20, lat: -sign }, 1.65, 11.06, 14.73);
+    assert(pair.beside && pair.established && pair.level, 'Car alongside treated as a follower through a bend');
+    // A squeeze on the straight must not walk an established car over
+    // the edge. A challenger still at the bumper needs to leave room.
+    const edge = { ...origin, lat: sign * (w.HW - w.CAR_HW) };
+    const other = { ...origin, x: -sign * 2.05, lat: edge.lat - sign * 2.05, z: 0.3 };
+    const tight = w.trafficPair(edge, other, 0.3, 25, 25);
+    assert(tight.level && tight.limit === edge.lat && Math.abs(tight.clearance - 0.09) < 1e-6,
+      'Side pressure displaced the car at the edge');
+    const nose = w.trafficPair(origin, { ...origin, x: sign * 1.8, z: 3.95, lat: sign * 1.8 }, 3.95, 28, 23);
+    assert(!nose.level && !nose.established, 'Overlapping bumpers counted as a clear passing lane');
+    // Final left, lap 1, 57.95 s. The challenger has reached the rear quarter.
+    const rear = w.trafficPair({ ...origin, yaw: sign * 0.20, lat: -sign * 4.04 },
+      { x: sign * 2.3, z: -3.6, yaw: sign * 0.14, lat: -sign * 2.04 }, -3.78, 25.87, 26.54);
+    assert(rear.beside && sign * rear.side > 0, 'Lost the challenger at the rear quarter');
+
+    // As the line sweeps into a turn, a clearance adjustment changes only
+    // the offset from the line. The previous aim was one sample further back.
+    const { RL, DS, N } = w, look = Math.round(16 / DS), rate = 3.5 / 180;
+    let idx = 0;
+    for (let i = 1; i + look < N; i++) {
+      if (sign * (RL[i + look] - RL[i]) > sign * (RL[idx + look] - RL[idx])) idx = i;
+    }
+    const j = idx + look, dev = -sign * 0.4;
+    const c = { idx, lat: RL[idx], dev: 0, hold: RL[j - 1], errW: 0 };
+    const plan = { route: null, alongside: true, onLine: false, def: false, dev, wantLat: RL[idx] + dev };
+    w.steerPath(c, plan, j, rate);
+    assert(Math.abs(c.dev + sign * rate) < 1e-6, 'Clearance caused a jump in the steering path');
+    for (let i = 0; i < 24; i++) w.steerPath(c, plan, j, rate);
+    assert(Math.abs(c.dev - dev) < 1e-6 && Math.abs(c.hold - RL[j] - dev) < 1e-6,
+      'Clearance was applied at the wrong point on the racing line');
+
+    // A fixed lane near the road edge must stay put as the line moves away.
+    const lane = -sign * (w.HW - w.CAR_HW - 0.3);
+    c.lat = c.hold = lane;
+    c.dev = lane - RL[j - 1];
+    w.steerPath(c, { ...plan, alongside: false, wantLat: lane, dev: lane - RL[idx] }, j, rate);
+    assert(Math.abs(c.hold - lane) < 1e-6, 'A fixed lane moved with the racing line');
+  }
+  return { track: w.TRACK.id, passed: true };
+}
+
 // Run from the same menu with checkPace(). Exercise a cautious driver on
 // the back row, including a long straight where corner speed alone won't help.
 export function checkPace() {
