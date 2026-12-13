@@ -9211,7 +9211,7 @@ function saveTrace() {
       'tgt: the car the plan is about (-1 none). events: [car, kind, t, value]: lap (value: lap time), cut, car or wall (value: impact speed in m/s); ' +
       'pull (value: side, 1 left, -1 right), move (1 inside tow, 2 outside tow, 3 inside under braking, 4 outside, 5 switchback, 6 feint), switch (new side), dive (continuing into the corner), giveup (2 revised plan, 4 anticipated contact), done (clear past), ' +
       'swb (switchback) (value: the other car), err (a mistake at the next corner) (value: 1 running wide out of it, 2 braking too early, 3 a fluffed exit), chase (value: 1 joining a pack chasing a car that has got away, 0 leaving it), match (field pace at the end of each solo lap, relative to Hard, starting at startPace), drill (dive practice: a new try, value: the corner\'s number; the cars are held still until drillGo), drillGo, drillEnd (value: metres the player came out ahead of the rival, - behind).',
-    cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
+    cars: cars.filter((c) => trace.rows.has(c.id)).map((c) => ({ id: c.id, name: c.name, model: c.look, you: c.isPlayer, human: c.human, skill: rk(c.skill, 1000),
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
     decisionColumns: ['t', 'car', 'opponent', 'route', 'side', 'waitSec', 'horizonM', 'leadIfLineM', 'leadIfResponseM', 'responseWeight', 'fallback',
