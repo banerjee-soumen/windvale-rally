@@ -40,10 +40,13 @@ export async function check() {
           assert(d.options.length > 0 && d.options.every(x => [x.score, x.lead, x.reply].every(Number.isFinite)), 'Invalid forecast');
           for (const option of d.options) {
             if (!option.side) assert(option.lead === option.reply, 'Forecast a block before showing a side');
-            if (option.setUp) assert(!option.wait && !option.unsafe && ['tin', 'tout'].includes(option.kind), 'Invalid early pull-out');
+            if (option.setUp || option.sustain) assert(!option.wait && !option.unsafe && ['tin', 'tout'].includes(option.kind), 'Invalid slipstream pass');
+            if (option.kind === 'late') assert(!option.unsafe && !option.wait && option.side && !d.cooperate, 'Invalid braking attack');
           }
           if (d.cooperate) assert(d.choice !== 'defend', 'Defending against a partner during a chase');
           const r = d.route;
+          assert(r.late === (d.choice === 'late'), 'Stale braking profile');
+          if (r.late) assert(Number.isFinite(d.brakeAt) && !d.fallback, 'Invalid braking target');
           for (let j = 0; j <= r.n; j++) {
             assert(Number.isFinite(r.d[j]) && r.limit[j] > 0 && Number.isFinite(r.limit[j]), 'Invalid route');
           }
@@ -58,8 +61,10 @@ export async function check() {
     assert(Math.abs(w.raceT - 45) < 0.001 && w.trace.rows.size === w.cars.length, 'Incomplete race or trace disabled');
     assert(w.cars.every(c => w.along(c) > 100), 'A car failed to leave the grid');
     assert(closeReplans > 0, 'No repeated planning in traffic');
-    assert(w.trace.decisions.every(row => row.length === 14 && row[11] > 0 &&
-      (!row[13] || row[12] > 0) && row.every((v, i) => i === 3 ? !!v : Number.isFinite(v))),
+    assert(w.trace.decisions.every(row => row.length === 19 && row[11] > 0 &&
+      (!(row[13] || row[14]) || row[12] > 0) && row[16] >= 0 &&
+      (row[3] === 'late') === (row[18] === 'taken') &&
+      row.every((v, i) => i === 3 || i === 18 ? typeof v === 'string' && v.length > 0 : Number.isFinite(v))),
       'Invalid recorded forecast');
     assert(w.trace.touches.every(row => row.length === 5 && row.every(Number.isFinite) && row[0] <= row[4]),
       'Invalid contact history');
