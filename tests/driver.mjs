@@ -42,10 +42,19 @@ export async function check() {
             if (!option.side) assert(option.lead === option.reply, 'Forecast a block before showing a side');
             if (option.setUp || option.sustain) assert(!option.wait && !option.unsafe && ['tin', 'tout'].includes(option.kind), 'Invalid slipstream pass');
             if (option.kind === 'late') assert(!option.unsafe && !option.wait && option.side && !d.cooperate, 'Invalid braking attack');
+            assert(Number.isFinite(option.risk) && option.risk >= 0, 'Invalid block cost');
+            if (option.risk) assert(option.side && !option.unsafe && !d.cooperate, 'Unsafe response forecast');
+            if (option.sustain) assert(option.holding, 'Holding a lane without clearance');
+            if (option.smoothPull) assert(!option.wait && ['tin', 'tout'].includes(option.kind), 'Invalid pull-out');
+            if (option.contest) assert(option.side && !option.wait && !option.unsafe && !d.cooperate, 'Invalid entry contest');
+            if (option.brakePass) assert(option.contest && ['dive', 'out'].includes(option.kind), 'Unreachable braking pass');
           }
           if (d.cooperate) assert(d.choice !== 'defend', 'Defending against a partner during a chase');
           const r = d.route;
           assert(r.late === (d.choice === 'late'), 'Stale braking profile');
+          assert(r.independent === (r.late || d.brakePass), 'Mismatched braking profile');
+          if (r.pull) assert(!d.pullAt && !d.fallback && ['tin', 'tout'].includes(d.choice), 'Stale pull-out profile');
+          if (d.brakePass) assert(!d.fallback && !d.cooperate && ['dive', 'out'].includes(d.choice), 'Invalid braking commitment');
           if (r.late) assert(Number.isFinite(d.brakeAt) && !d.fallback, 'Invalid braking target');
           for (let j = 0; j <= r.n; j++) {
             assert(Number.isFinite(r.d[j]) && r.limit[j] > 0 && Number.isFinite(r.limit[j]), 'Invalid route');
@@ -61,10 +70,14 @@ export async function check() {
     assert(Math.abs(w.raceT - 45) < 0.001 && w.trace.rows.size === w.cars.length, 'Incomplete race or trace disabled');
     assert(w.cars.every(c => w.along(c) > 100), 'A car failed to leave the grid');
     assert(closeReplans > 0, 'No repeated planning in traffic');
-    assert(w.trace.decisions.every(row => row.length === 19 && row[11] > 0 &&
+    assert(w.trace.decisions.every(row => row.length === 25 && row[11] > 0 &&
       (!(row[13] || row[14]) || row[12] > 0) && row[16] >= 0 &&
       (row[3] === 'late') === (row[18] === 'taken') &&
-      row.every((v, i) => i === 3 || i === 18 ? typeof v === 'string' && v.length > 0 : Number.isFinite(v))),
+      (!row[14] || row[19]) && row[20] >= 0 && (!row[20] || !row[10]) &&
+      (!row[21] || (!row[5] && ['tin', 'tout'].includes(row[3]))) &&
+      (!row[23] || row[3] === 'late' || row[22]) &&
+      ['none', 'traffic', 'path', 'response', 'score'].includes(row[24]) &&
+      row.every((v, i) => i === 3 || i === 18 || i === 24 ? typeof v === 'string' && v.length > 0 : Number.isFinite(v))),
       'Invalid recorded forecast');
     assert(w.trace.touches.every(row => row.length === 5 && row.every(Number.isFinite) && row[0] <= row[4]),
       'Invalid contact history');

@@ -5864,7 +5864,8 @@ function newRoute() {
 const trialPath = newRoute(), backupPath = newRoute(), normalPath = newRoute(), responsePath = newRoute();
 const pathScratch = Array.from({ length: 6 }, () => new Float32Array(LOOK + 1));
 function copyRoute(to, from) {
-  to.n = from.n; to.start = from.start; to.late = from.late;
+  to.n = from.n; to.start = from.start;
+  to.late = from.late; to.independent = from.independent; to.pull = from.pull;
   to.d.set(from.d); to.length.set(from.length); to.limit.set(from.limit); to.slope.set(from.slope);
 }
 function readPath(a, k, n) {
@@ -5883,8 +5884,8 @@ function routeOffset(r, i) {
 
 // Compute curvature in world coordinates (including the extra distance of an
 // outside line), then brake backwards using the grip left after turning.
-function profile(r, sk, base, late = false) {
-  r.late = late;
+function profile(r, sk, base, independent = false) {
+  r.independent = independent;
   const [x, z, kappa, mu, bend] = pathScratch, n = r.n;
   for (let j = 0; j <= n; j++) {
     const i = W(r.start + 2 * j), l = RL[i] + r.d[j];
@@ -5912,7 +5913,7 @@ function profile(r, sk, base, late = false) {
     else {
       const w = r.limit[j + 1], down = SURF.down * w * w / P.m;
       const lat = w * w * bend[j] / (G * grip + m * bank * down);
-      const dec = brakeMax(m) * (1 + down / G) * (late ? 1 : Math.min(1, skill * skill)) * Math.sqrt(Math.max(0, 1 - lat * lat))
+      const dec = brakeMax(m) * (1 + down / G) * (independent ? 1 : Math.min(1, skill * skill)) * Math.sqrt(Math.max(0, 1 - lat * lat))
         + (P.cd * w * w + SURF.crr * w) / P.m + G * GRADE[i];
       v = Math.min(v, Math.sqrt(w * w + 2 * Math.max(0.5, dec) * r.length[j]));
     }
@@ -6035,17 +6036,23 @@ function smoothOffsets(r, passes) {
 // Build a continuous way round the other car. Lateral changes have a physical
 // rate limit. Carry the previous command across replans to keep steering smooth.
 const MOVE_RATE = SNOWING ? 2.45 : WET ? 3.1 : 3.85;
-function shape(r, h, c, d, op, kind, side, wait) {
+function shape(r, h, c, d, op, kind, side, wait, brakePass) {
   const targetDev = op.lat - RL[op.idx], sep = WIDTH + (op.human ? 0.83 : 0.68);
   const leaving = wait * h.speed, attack = side !== 0 && kind !== 'swb' && kind !== 'defend';
   const apex = kind === 'swb' && d.switchEnd > along(c) ? d.switchApex - along(c) : h.apex;
   const rate = MOVE_RATE / Math.max(14, h.speed);
   r.start = c.idx; r.n = h.n;
   const prior = h.prior, late = kind === 'late';
+  // A pull-out starts with the sideways speed the tyres already have.
+  // Reserve grip for the bend and ease the car onto its new heading.
+  const pull = !wait && (kind === 'tin' || kind === 'tout') && h.pull && side * h.drift < 0.5;
+  let lateral = h.drift;
+  const dt = STEP_M / Math.max(14, h.speed);
   // Aim to be inside at the onset of braking. The offset comes back out
   // before the apex so that a tight entry can still straighten on exit.
   const braking = late ? h.brakeAim : 0;
   r.d[0] = clamp(prior, c.lat - RL[c.idx] - 1.2, c.lat - RL[c.idx] + 1.2);
+  if (pull) r.d[0] = c.lat - RL[c.idx];
   for (let k = 1; k <= h.n; k++) {
     const i = W(c.idx + 2 * k), s = k * STEP_M;
     let dest = 0;
@@ -6080,6 +6087,14 @@ function shape(r, h, c, d, op, kind, side, wait) {
       dest = tow * (1 - ease01((s - h.brake + 30) / 55));
     }
     const requested = onRoadLine(i, RL[i] + dest) - RL[i];
+    if (pull && k * dt <= 1.6) {
+      const error = requested - r.d[k - 1];
+      const target = Math.sign(error) * Math.min(MOVE_RATE, Math.sqrt(2 * h.lateralAccel * Math.abs(error)));
+      const next = approach(lateral, target, h.lateralAccel * dt);
+      r.d[k] = onRoadLine(i, RL[i] + r.d[k - 1] + (lateral + next) * 0.5 * dt) - RL[i];
+      lateral = next;
+      continue;
+    }
     // Holding a constant place on the road as the normal line moves
     // away needs no extra steering. Limit only the additional movement.
     const sweep = late ? Math.max(0, Math.sign(requested - r.d[k - 1]) * (RL[W(i - 2)] - RL[i])) : 0;
@@ -6087,8 +6102,10 @@ function shape(r, h, c, d, op, kind, side, wait) {
   }
   // Use a gentler transition on the faster approaches. At high speed
   // even a small kink in the offset would demand an abrupt lift.
-  smoothOffsets(r, late ? 8 : attack && h.speed > 30 ? 12 : 5);
-  profile(r, h.sk, h.lim, late);
+  smoothOffsets(r, pull ? 3 : late ? 8 : attack && h.speed > 30 ? 12 : 5);
+  r.pull = pull;
+  r.late = late;
+  profile(r, h.sk, h.lim, late || brakePass);
 }
 
 // Approximate each car's footprint in road coordinates. A car turning across
@@ -6118,6 +6135,7 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
   let recent = 0, earned = false;
   let a = 0, b = gap, v = h.speed, u = speedOf(op), startU = u, penalty = 0, peak = -99;
   let steady = 0, closeTime = Infinity, near = 0, contact = false, blocked = false, overlap = false, t = 0, run = 0, mid = 0;
+  let trafficContact = false, contactAt = Infinity, levelSteps = 0, atEntry = false;
   const initial = op.ax || 0, braking = Math.max(4, SURF.decel);
   for (let j = 0; j < h.steps; j++) {
     const p = a / STEP_M, q = b / STEP_M, i = W(h.start + Math.round(a / DS)), l = W(h.start + Math.round(b / DS));
@@ -6130,7 +6148,7 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
     // Once clear, the driver can unwind towards the normal line. Staying
     // two abreast for the whole horizon would undervalue straight passes.
     const routeLimit = readPath(r.limit, p + dt * v / STEP_M, n);
-    const cap = earned || p >= n ? h.lim[i] : r.late ? routeLimit : Math.min(h.lim[i], routeLimit);
+    const cap = earned || p >= n ? h.lim[i] : r.independent ? routeLimit : Math.min(h.lim[i], routeLimit);
     const uFloor = Math.max(0, u - braking * 1.45 * dt);
     let capO = q >= n ? h.lim[l] : readPath(other.limit, q + dt * u / STEP_M, n);
     const known = op.pspd?.[l];
@@ -6151,11 +6169,23 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
     if (Math.abs(g) < length + 0.25 && (!staying || room >= 0.12 || g < length - 0.3)) {
       if (room < 0.12) {
         // An oncoming squeeze is a reason to change plans while still clear.
-        if (t < 1.25 && room < 0 && Math.abs(g) < length - 0.05) contact = true;
+        if (t < 1.25 && room < 0 && Math.abs(g) < length - 0.05) {
+          contact = true; contactAt = Math.min(contactAt, t);
+        }
         penalty += (t < 2 ? 4 : t < 4 ? 1.45 : 0.45) * (0.25 - room);
       } else {
         if (g < length - 0.8) { overlap = true; closeTime = Math.min(closeTime, t); }
         near += dt;
+      }
+    }
+    // A real contest on the approach needs space on the intended side
+    // for two consecutive samples before either car starts turning in.
+    if (passing && h.brakingZone && a > h.brake - 0.5 * h.speed && Math.max(a, b) <= h.entry) {
+      if (g < LENGTH - 0.15 && room > 0.18 && -side * diff > 0) {
+        if (++levelSteps >= 2) atEntry = true;
+      } else {
+        levelSteps = 0;
+        if (g > LENGTH + 0.5) atEntry = false;
       }
     }
     // Keep an escape open around third cars, including one arriving from behind.
@@ -6166,7 +6196,7 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
       const clearance = Math.abs(lat - x) - WIDTH;
       if (clearance < 0.3) {
         penalty += (0.3 - clearance) * (t < 1 ? 2 : 0.7);
-        if (t < 0.75 && clearance < -0.15 && Math.abs(delta) < LENGTH - 0.2) contact = true;
+        if (t < 0.75 && clearance < -0.15 && Math.abs(delta) < LENGTH - 0.2) trafficContact = contact = true;
       }
     }
     if (j < 7 && cap < v - 2) penalty += (v - cap - 2) * 0.18;
@@ -6198,7 +6228,7 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
   if (following) {
     // Staying behind is the baseline. A prediction error on an opponent's
     // braking point must never award an overtake to a nose-to-tail path.
-    return { value: Math.min(progress + Math.min(1.8, near), -LENGTH - 0.6) - penalty, rel, contact, overlap: false, blocked, deltaV, time: t };
+    return { value: Math.min(progress + Math.min(1.8, near), -LENGTH - 0.6) - penalty, rel, contact, trafficContact, contactAt, atEntry, overlap: false, blocked, deltaV, time: t };
   }
   let value = progress + d.nerve * (place + Math.min(2.5, near * 1.35)) - penalty;
   if (passing) {
@@ -6212,7 +6242,7 @@ function rollout(h, r, other, op, gap, kind, side, d, traffic, responds) {
   if (kind === 'swb') value += d.patience * 0.65;
   // A defence that only slows both cars costs time to the rest of the field.
   if (defend) value -= Math.max(0, (startU - h.speed) * -0.25);
-  return { value, rel, contact, overlap, blocked, deltaV, time: t, closeTime };
+  return { value, rel, contact, trafficContact, contactAt, atEntry, overlap, blocked, deltaV, time: t, closeTime };
 }
 // A driver's response is learned from movement relative to the normal line.
 // Count one observation per approach. A natural sweep across a straight should
@@ -6232,16 +6262,14 @@ function observe(d) {
 }
 function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
   const closing = speed - speedOf(o);
-  // Against a driver who covers the first move, use the next opening
-  // before they can shut it. Learn from any opponent, including other AI.
-  const covers = ((o.blockN || 0) + 1) / ((o.lookN || 0) + 4) > 0.35;
   // Look beyond a flat corner when it is too late to start a new
   // pass before that corner. Preserve viable approaches to the first apex.
   const first = CORNERS[NEXT_C[c.idx]];
-  const preparing = covers && first && (IN_CORNER[c.idx] || aheadM(c.idx, first.a) <= speed * 0.8) &&
+  const preparing = first && (IN_CORNER[c.idx] || aheadM(c.idx, first.a) <= speed * 0.8) &&
     !defending && !c.force && !cooperate && !fighting(c.tac) &&
     speed > 30 && closing > 2 && g > LENGTH && g - LENGTH < closing * 2.5;
   const h = horizon(c, speed, sk, preparing), now = along(c);
+  h.brakingZone = !!h.turn && h.entry > 0 && h.brake < speed * 3.2 && h.lim[h.turn.apex] < speed * 0.94;
   const sideNow = Math.sign(c.lat - o.lat), overlap = Math.abs(g) < LENGTH + 0.35 && Math.abs(c.lat - o.lat) > 1.4;
   const traffic = [];
   for (const z of cars) {
@@ -6267,26 +6295,37 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
   // Leave time to move a car width before then, including steering response.
   const clearGap = g - LENGTH - followMargin(speed) - Math.max(0, closing) ** 2 / FOLLOW_DECEL;
   const liftIn = closing > 0 ? clearGap / closing : Infinity;
-  const movingTime = (WIDTH + 0.7) / MOVE_RATE + 0.38;
+  h.drift = lineDrift(c);
+  h.pull = !defending && !overlap && !cooperate && !forced && !IN_CORNER[c.idx] &&
+    speed > 25 && h.brake > speed * 1.5 && g > LENGTH && Math.abs(c.lat - o.lat) < WIDTH + 0.5 &&
+    closing > 1 && (Math.abs(h.drift) > 0.65 || g > LENGTH + 3);
+  h.lateralAccel = clamp(0.75 * SURF.mu * G - 0.25 * Math.abs(c.alat), 3, 9);
+  const movingTime = (WIDTH + 0.7) / MOVE_RATE + 0.38 +
+    (h.pull ? (0.5 * MOVE_RATE + Math.abs(h.drift)) / h.lateralAccel : 0);
   const run = !defending && !overlap && !IN_CORNER[c.idx] && !inSwitch && !forced &&
     closing > 1.25 && speed > 20 && g > LENGTH + 0.85 && liftIn > -0.15 && liftIn < movingTime + 0.55 &&
     h.brake > speed * (movingTime + 0.35) && o.in.brk < 0.15;
-  // A closing car which is already in a separate lane can reach the
-  // rival's rear axle before braking. Re-evaluate the clearance every time.
+  // A lane belongs to a driver already occupying it. Project both
+  // headings onto the road and check for an observed squeeze on each replan.
   const resume = d.resumeCar === o && simT < d.resumeUntil && !pressing;
-  const onTowPass = pressing && simT - d.since > 1.1 && (d.choice === 'tout' || d.choice === 'tin');
-  const carry = ((covers && onTowPass) || resume) && !overlap && !defending && !cooperate && g > LENGTH &&
-    closing > 0.9 && g - LENGTH < closing * 1.5 && h.brake > speed * 3.5 &&
-    (resume ? d.resumeSide : c.tacSide) * (c.lat - o.lat) > WIDTH + 0.28 && o.in.brk < 0.12;
+  const lane = pressing ? c.tacSide : resume ? d.resumeSide : 0;
+  const width = lane * (c.lat - o.lat);
+  const projected = sideClearance(g, o.lat - c.lat, leftSpeed(c) / speed, leftSpeed(o) / Math.max(5, speedOf(o)));
+  const squeeze = lane * (lineDrift(o) - h.drift);
+  const established = !!lane && !defending && !cooperate && !IN_CORNER[c.idx] && width > WIDTH + 0.25 &&
+    projected > 0.12 && width - 0.4 * Math.max(0, squeeze) > WIDTH + 0.1;
+  const timeToOverlap = g <= LENGTH ? 0 : closing > 0 ? (g - LENGTH) / closing : Infinity;
+  const carry = established && !overlap && g > LENGTH && closing > 0.6 &&
+    timeToOverlap < 1.8 && h.brake > speed * (timeToOverlap + 0.25) && o.in.brk < 0.12;
   const building = pressing && simT < d.releaseUntil && closing > -0.45 && g < d.releaseGap + 0.35;
   const continuing = pressing && d.choice === 'late' && d.side === h.ins && c.tacC === h.cid;
   // Keep the braking target fixed on the road as the car moves towards it.
   h.brakeAim = continuing ? d.brakeAt - now : Math.max(h.entry - Math.max(30, speed * 1.5), h.brake);
   const results = [];
-  let brakeDecision = 'not in range';
+  let brakeDecision = 'not in range', veto = '';
   let best = null, baseline = null, covered = false;
   predict(normalPath, h, o, g, 0, 0);
-  function consider(kind, side = 0, wait = 0) {
+  function consider(kind, side = 0, wait = 0, brakePass = false) {
     const pass = side !== 0 && kind !== 'swb' && kind !== 'defend';
     // Wait for the exit if the new lane narrows before the end of a
     // flat bend. A pass already under way can still be carried through.
@@ -6304,7 +6343,8 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
     }
     if (forced && (pass || kind === 'swb') && kind !== forced && !(forced === 'dive2' && kind === 'dive')) return;
     if (overlap && pass && (side !== sideNow || kind === 'feint')) return;
-    shape(trialPath, h, c, d, o, kind, side, wait);
+    if (established && pass && !forced && g < LENGTH + 1.5 && side !== lane) return;
+    shape(trialPath, h, c, d, o, kind, side, wait, brakePass);
     const line = rollout(h, trialPath, normalPath, o, g, kind, side, d, traffic, false);
     // A reaction depends on the side shown, when it is shown and what the
     // opponent has done before. Test both staying put and responding.
@@ -6313,17 +6353,25 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
       const reply = defending ? h.ins : kind === 'feint' ? -side : pass && !blocked ? side : h.ins;
       // Once committed to the passing lane, allow the defender time to
       // move across only until we expect to draw alongside.
-      const established = pressing && simT < d.releaseUntil && side * (c.lat - o.lat) > WIDTH;
-      const until = established && closing > 0 ? Math.max(0, g - LENGTH) / closing : Infinity;
+      const until = established && side === lane ? timeToOverlap : Infinity;
       predict(responsePath, h, o, g, reply, defending ? 0 : wait + 0.38, until);
       cover = rollout(h, trialPath, responsePath, o, g, kind, side, d, traffic, true);
     }
-    let score = lerp(line.value, cover.value, responseWeight);
-    const unsafe = line.contact || cover.contact;
+    // Motion already observed is in both forecasts. Only the extra
+    // hypothetical block can be traded off against a passing opportunity.
+    const holding = pass && established && side === lane;
+    const weight = holding ? responseWeight * 0.4 : responseWeight;
+    let score = lerp(line.value, cover.value, weight);
+    const speculative = pass && kind !== 'feint' && !forced && !cooperate && !line.contact &&
+      cover.contact && !cover.trafficContact && cover.contactAt > wait + 0.38;
+    const unsafe = line.contact || (cover.contact && !speculative);
     if (unsafe) {
       if (kind === 'late') brakeDecision = 'contact';
       score -= 1e4;
-      if (pressing && c.tacSide === side) covered = true;
+      if (pressing && c.tacSide === side) {
+        covered = true;
+        veto = line.trafficContact || cover.trafficContact ? 'traffic' : line.contact ? 'path' : 'response';
+      }
     }
     if ((pass || kind === 'swb' || kind === 'defend') && (unsafe || forceOnly)) return;
     // An early departure may get alongside before the next bend even if
@@ -6333,8 +6381,15 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
       side * (readPath(trialPath.d, speed * movingTime / STEP_M, h.n) -
               readPath(normalPath.d, speed * movingTime / STEP_M, h.n)) > WIDTH + 0.12;
     const late = kind === 'late';
-    const sustain = carry && side === (resume ? d.resumeSide : c.tacSide) && towPass && !wait && trialPath.limit[1] >= speed - 0.7;
-    if (pass && !pressing && !overlap && !forced && !setUp && !late && !sustain) {
+    const sustain = carry && side === lane && towPass && !wait && trialPath.limit[1] >= speed - 0.7;
+    // A chance to get alongside before turn-in can justify a modest
+    // exit loss. Compare with staying behind over the same time window.
+    const preserve = brakePass && d.brakePass && pressing && c.tacSide === side && c.tacC === h.cid;
+    const contest = pass && !wait && !cooperate && !forced && kind !== 'feint' && line.atEntry &&
+      (holding || closing > 0.75 || (overlap && pressing)) && (pressing || g > LENGTH) &&
+      (preserve || (score >= baseline.score - 4 && line.rel >= baseline.lead - (h.linked ? 4 : 8)));
+    if (brakePass && !contest) return;
+    if (pass && !pressing && !overlap && !forced && !setUp && !late && !sustain && !contest) {
       if (!line.overlap && !cover.overlap && speed - speedOf(o) < 2.5) return;
       if (!line.overlap && !cover.overlap) score -= 12;
       if (line.rel < -15 && cover.rel < -15) return;
@@ -6343,6 +6398,10 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
     }
     if (pass) {
       const holdRun = building && side === c.tacSide && towPass && trialPath.limit[1] > speed - 1;
+      if (contest) {
+        score = Math.max(score, baseline.score + 2.1);
+        if (preserve) score += 2;
+      }
       if (sustain) {
         score = Math.max(score, baseline.score + 3);
       }
@@ -6376,7 +6435,7 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
       if (pressing && (kind === 'feint' ? -side : side) === c.tacSide) score += simT - d.since < 1.1 ? 7 : 2.5;
       if (pressing && (kind === 'feint' ? -side : side) !== c.tacSide) score -= 4;
       if (overlap) score += 4;
-      if (kind === 'dive' && !line.overlap && !cover.overlap) score -= 3;
+      if (kind === 'dive' && !contest && !line.overlap && !cover.overlap) score -= 3;
       if (kind === 'out') score += 0.6 * d.outside;
       if (continuing && !late && !overlap && !line.overlap) score -= 6;
     }
@@ -6392,7 +6451,12 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
     if (kind === 'tow') score += 0.3;
     if (d.choice === kind && d.side === side) score += 0.75;
     if (forced && (pass || kind === 'swb') && !line.contact && !cover.contact) score += 500;
-    const option = { kind, side, wait, setUp, sustain, score, lead: line.rel, reply: cover.rel, unsafe: line.contact || cover.contact };
+    // Apply the risk cost after any commitment bonus. A predicted
+    // conflict on the measured trajectory has already ruled out the move.
+    const risk = speculative ? weight * (cover.contactAt < 0.75 ? 12 : 7) + (holding ? 0 : 4) : 0;
+    score -= risk;
+    const option = { kind, side, wait, setUp, sustain, holding, contest, brakePass, risk, score, weight,
+      smoothPull: trialPath.pull, lead: line.rel, reply: cover.rel, unsafe };
     results.push(option);
     if (!side && (!baseline || score > baseline.score)) {
       baseline = option;
@@ -6421,7 +6485,7 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
     // Look at the lane available in the braking zone, even if there is
     // no width beside the opponent at this instant.
     if (!cooperate && !forced && !inSwitch && h.turn && h.entry > 0 && (continuing ||
-        (space && clear && covers && !pressing && simT >= d.retry && h.brake < speed * 2.8 && h.brake > speed * 1.25 &&
+        (space && clear && !pressing && simT >= d.retry && h.brake < speed * 2.8 && h.brake > speed * 1.25 &&
          h.lim[h.turn.apex] < speed * 0.9 && g < LENGTH + 2.65 && speed > 28 && closing > 0.15))) {
       consider('late', h.ins);
     }
@@ -6435,10 +6499,23 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
         if (waiting && d.side === side) {
           if (simT < d.pullAt) consider(tow, side, d.pullAt - simT);
         } else if (!pressing && clear && h.brake > speed * 2.2) {
+          // Stay in the wake until the latest comfortable departure.
+          // The rollout prices the lost tow as the cars separate.
+          const depart = h.pull && closing > 0 ? liftIn - movingTime : 0;
+          if (depart > 0.18 && depart < 1.5 && Math.abs(depart - 0.55) > 0.15 &&
+              Math.abs(depart - 1.15) > 0.15) consider(tow, side, depart);
           consider(tow, side, 0.55);
           if (g > 8) consider(tow, side, 1.15);
         }
-        if (into || forced) consider(side === h.ins ? 'dive' : 'out', side);
+        const cornerMove = side === h.ins ? 'dive' : 'out';
+        if (into || forced) consider(cornerMove, side);
+        // Test a second braking point using the actual lane's curvature
+        // and available grip. Keep the ordinary route as an alternative.
+        if (h.brakingZone && h.brake < speed * 2.5 && !cooperate && !forced && !continuing &&
+            c.onRoad && Math.abs(c.slipR) < 0.14 &&
+            g < LENGTH + 4.5 && ((pressing && lane === side) || (g > LENGTH + 1.5 && closing > 0.75))) {
+          consider(cornerMove, side, 0, true);
+        }
         if ((showing && d.side === side) || (!pressing && !forced && blockProb >= 0.38 && !blocked && clear
             && g > LENGTH + 3 && h.brake > speed * 3.3 && h.brake < speed * 7 && now > (d.lastShow || 0) + 160
             && (side > 0 ? EDGE_R[o.idx] : EDGE_L[o.idx]) + side * o.lat > WIDTH + 0.5)) consider('feint', side);
@@ -6448,7 +6525,7 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
   // Confirm a new opening on consecutive forecasts. Once alongside, act
   // immediately. A closing gap or a committed manoeuvre needs no such delay.
   const show = best.side && best.kind !== 'defend' && best.kind !== 'swb' && best.wait === 0;
-  if (show && best.kind !== 'late' && !best.sustain && !best.setUp && !forced && !pressing && !overlap && !waiting && !baseline.unsafe && speed - speedOf(o) < 3.5
+  if (show && !best.contest && best.kind !== 'late' && !best.sustain && !best.setUp && !forced && !pressing && !overlap && !waiting && !baseline.unsafe && speed - speedOf(o) < 3.5
       && (d.lookSide !== best.side || d.opponent !== o)) {
     d.lookSide = best.side;
     best = baseline;
@@ -6498,15 +6575,18 @@ function chooseRoute(c, d, o, g, speed, sk, defending, cooperate) {
   // Capture what the rival expected before committing, so the next replay
   // can distinguish a bad forecast from a failure to follow the chosen path.
   if (TRACE_ON && trace.decisions.length < 4000 && (o.human || c.human) &&
-      (simT >= (d.recordAt || 0) || was !== c.tac || (attack && (best.side !== oldSide || mv !== d.choice)))) {
-    d.recordAt = simT + (mv === 'late' || best.sustain ? 0.25 : 0.8);
+      (simT >= (d.recordAt || 0) || was !== c.tac ||
+       (attack && (best.side !== oldSide || mv !== d.choice || best.brakePass !== d.brakePass || best.risk > 0)))) {
+    d.recordAt = simT + (mv === 'late' || best.sustain || best.contest || best.smoothPull ? 0.25 : 0.8);
     trace.decisions.push([rk(trace.t, 1000), c.id, o.id, mv, best.side, rk(best.wait, 100), Math.round(h.span),
-      rk(best.lead, 10), rk(best.reply, 10), rk(responseWeight, 100), best.unsafe ? 1 : 0,
+      rk(best.lead, 10), rk(best.reply, 10), rk(best.weight, 100), best.unsafe ? 1 : 0,
       h.steps * FORECAST_DT, rk(closing, 100), best.setUp ? 1 : 0, best.sustain ? 1 : 0,
       h.turn ? Math.round(h.turn.apex * DS) : -1, Math.round(h.clearAt), Math.round(mv === 'late' ? h.brakeAim : h.brake),
-      mv === 'late' ? 'taken' : brakeDecision]);
+      mv === 'late' ? 'taken' : brakeDecision, best.holding ? 1 : 0, rk(best.risk, 100),
+      best.smoothPull ? 1 : 0, best.contest ? 1 : 0, d.route.independent ? 1 : 0,
+      pressing && !attack ? veto || 'score' : 'none']);
   }
-  d.fallback = best.unsafe;
+  d.brakePass = best.brakePass; d.fallback = best.unsafe;
   d.choice = mv; d.side = mv === 'feint' ? -best.side : best.side;
   c.tacTgt = c.tac ? o : null; c.tacC = h.cid; c.tacSide = best.side; c.mv = mv;
   d.opponent = o; d.defending = defending;
@@ -6806,7 +6886,7 @@ function aiTarget(c, dt) {
   let vt = 1e9;
   // A committed braking path has its own curvature and grip budget.
   // Use it only while tracking the route closely and the tyres are settled.
-  const attackBrake = plan.route?.late && !plan.squeezed && c.onRoad &&
+  const attackBrake = plan.route?.independent && !plan.squeezed && c.onRoad &&
     Math.abs(offL - routeOffset(plan.route, c.idx)) < 1.1 && Math.abs(c.slipR) < 0.14;
   const clearInside = attackBrake && c.tacTgt && c.tacSide * (c.lat - c.tacTgt.lat) > WIDTH + 0.8;
   const firm = TRACK.tarmac && HW >= 6 && !IN_CORNER[c.idx] && (vf >= 37 || c.in.brk > 0.45);
@@ -9022,10 +9102,12 @@ function saveTrace() {
   if (!trace.rows.size) return;
   const order = ranked(), D = (i) => rk(i * DS, 10);
   const data = {
-    file: 'Windvale Rally trace', format: 2, ai: 'predictive rivals v3 (December 2026)', saved: new Date().toISOString(), raceStarted: trace.at,
+    file: 'Windvale Rally trace', format: 2, ai: 'predictive rivals v4 (December 2026)', saved: new Date().toISOString(), raceStarted: trace.at,
     track: TRACK.name, trackId: TRACK.id, lengthM: rk(TRACK_LEN, 10), points: N, pointSpacingM: rk(DS, 10000), halfWidthM: HW, laps: LAPS,
     rivals: matchOn && !mp ? 'Match' : LEVEL_NAMES[difficulty], drivingHelp: player.assist, damage: raceDamage, samplesPerSecond: 180 / TRACE_EVERY,
-    guide: 'A late route uses its own braking profile. The target apex is measured from the start line. ' +
+    guide: 'ownBraking marks use of a separate braking profile. The target apex is measured from the start line. ' +
+      'entryContest marks a forecast of overlap before turn-in. blockCostM is the added score penalty for a possible block. ' +
+      'abortReason records a same-side veto or a score decision when abandoning an attack. ' +
       'throughBendM gives the distance to clear intervening fast bends. A negative brakeInM means the planned braking point has passed. ' +
       't: seconds driven since the start; s: metres from the start line along the track centre; lat: metres left (+) or right (-) of the centre; ' +
       'x, z: position in metres; speed: forward speed in m/s; thr, brk: pedals 0-1; hb: handbrake; steer: front wheel angle in radians (+ left); ' +
@@ -9039,7 +9121,8 @@ function saveTrace() {
       place: order.indexOf(c) + 1, bestLap: isFinite(c.bestLap) ? rk(c.bestLap, 1000) : null, finishTime: c.finished ? rk(c.finishTime, 1000) : null })),
     columns: TRACE_COLS, samples: Object.fromEntries(trace.rows), events: trace.events,
     decisionColumns: ['t', 'car', 'opponent', 'route', 'side', 'waitSec', 'horizonM', 'leadIfLineM', 'leadIfResponseM', 'responseWeight', 'fallback',
-      'horizonSec', 'closingMps', 'earlyPull', 'sustain', 'targetApexM', 'throughBendM', 'brakeInM', 'lateBrake'],
+      'horizonSec', 'closingMps', 'earlyPull', 'sustain', 'targetApexM', 'throughBendM', 'brakeInM', 'lateBrake',
+      'establishedLane', 'blockCostM', 'smoothPull', 'entryContest', 'ownBraking', 'abortReason'],
     decisions: trace.decisions, touchColumns: ['t', 'carA', 'carB', 'peakDeltaV', 'endT'], touches: trace.touches,
     centre: { x: Array.from(TX, (v) => rk(v, 100)), z: Array.from(TZ, (v) => rk(v, 100)) }, racingLine: Array.from(RL, (v) => rk(v, 100)),
     corners: CORNERS.map((C) => ({ startM: D(C.a), apexM: D(C.apex), endM: D(C.b), inside: C.ins > 0 ? 'left' : 'right' })),
