@@ -1,0 +1,74 @@
+// From the menu in a fresh ?ai=new&trace=on tab, served over HTTP, run
+// await (await import('./tests/driver.mjs')).check()
+export async function check() {
+  const w = window.__wv;
+  if (w?.state !== 'menu' || w.mp) throw new Error('Open the single-player menu first');
+  const previous = document.querySelector(':is(#d0,#d1,#d2,#d3)[aria-checked="true"]');
+  const before = { ...w.STATS };
+  const choices = new Set(), planners = new Set(), last = new WeakMap();
+  let evaluations = 0, closeReplans = 0;
+  function assert(ok, message) {
+    if (!ok) throw new Error(`${w.TRACK.id} ${w.raceT.toFixed(2)}s ${message}`);
+  }
+  function reset() {
+    w.resetRace();
+    assert(w.raceT === 0 && !w.trace.rows.size && !w.trace.events.length &&
+      !w.trace.decisions.length && !w.trace.touches.length, 'Race history survived reset');
+    assert(w.cars.every(c => c.driver === null), 'Driver state survived reset');
+  }
+
+  try {
+    document.getElementById('d2').click(); // Hard, without saving settings
+    w.setRoster([0], 0);
+    const pole = w.cars[0], player = w.player;
+    [pole.slot, player.slot] = [player.slot, pole.slot];
+    reset();
+    player.auto = true;
+    w.setState('race');
+    for (let frame = 0; frame < 900; frame++) {
+      w.ff(0.05); // Nine physics steps per sample, 45 seconds in total
+      for (const c of w.cars) {
+        const { thr, brk } = c.in;
+        assert([c.x, c.y, c.z, c.vx, c.vz, c.yaw, c.lat, c.steer, c.steerIn, thr, brk].every(Number.isFinite), `Invalid state for ${c.name}`);
+        assert(thr >= 0 && thr <= 1 && brk >= 0 && brk <= 1, `Invalid pedals for ${c.name}`);
+        const d = c.driver;
+        if (c.human || !d?.route) continue;
+        const prior = last.get(d) ?? 0;
+        assert(Number.isInteger(d.evaluations) && d.evaluations >= Math.max(1, prior), `Invalid replan count for ${c.name}`);
+        assert(typeof d.choice === 'string' && d.choice.length > 0, `Missing choice for ${c.name}`);
+        if (d.evaluations > prior) {
+          assert(d.options.length > 0 && d.options.every(x => [x.score, x.lead, x.reply].every(Number.isFinite)), 'Invalid forecast');
+          const r = d.route;
+          for (let j = 0; j <= r.n; j++) {
+            assert(Number.isFinite(r.d[j]) && r.limit[j] > 0 && Number.isFinite(r.limit[j]), 'Invalid route');
+          }
+        }
+        evaluations += d.evaluations - prior;
+        last.set(d, d.evaluations);
+        choices.add(d.choice);
+        planners.add(c.id);
+        if (prior && d.evaluations > prior && w.cars.some(o => o !== c && Math.abs(w.along(o) - w.along(c)) < 25)) closeReplans++;
+      }
+    }
+    assert(Math.abs(w.raceT - 45) < 0.001 && w.trace.rows.size === w.cars.length, 'Incomplete race or trace disabled');
+    assert(w.cars.every(c => w.along(c) > 100), 'A car failed to leave the grid');
+    assert(closeReplans > 0, 'No repeated planning in traffic');
+    assert(w.trace.decisions.every(row => row.length === 11 && row.every((v, i) => i === 3 ? !!v : Number.isFinite(v))),
+      'Invalid recorded forecast');
+    assert(w.trace.touches.every(row => row.length === 5 && row.every(Number.isFinite) && row[0] <= row[4]),
+      'Invalid contact history');
+    const car = w.cars.find(c => !c.human && c.driver);
+    if (car) {
+      w.placeCar(car, car.idx, car.lat);
+      assert(car.driver === null, 'Driver state survived placement');
+    }
+    const impacts = w.STATS.car - before.car, cuts = w.STATS.cuts - before.cuts;
+    return { track: w.TRACK.id, seconds: 45, planners: planners.size, evaluations, closeReplans, choices: [...choices], impacts, cuts };
+  } finally {
+    w.setState('menu');
+    previous?.click();
+    w.setRoster([0], 0);
+    Object.assign(w.STATS, before);
+    reset();
+  }
+}
