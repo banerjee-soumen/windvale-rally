@@ -1594,16 +1594,26 @@ for (let i = 0; i < N; i++) GRADE[i] = (TY[W(i + 5)] - TY[W(i - 5)]) / (10 * DS)
 // road itself, whatever the ground below does. A bridge over another road (cross) carries only what is on its own road:
 // lvl, the point of the track a car is at, says whether that is the road over the bridge (D.j0 to D.j1) or the one below
 const DECKS = [];
+// where along the piece from point i to the next a spot lies, found square to the road's own direction as it eases from one
+// point to the next (P(u) along the piece, F(u) its direction, (spot - P(u)) . F(u) = 0, a quadratic in u, solved with one
+// Newton step). Outside 0 to 1, the spot is beside another piece. See roadSurfaceY
+function acrossT(i, x, z) {
+  const b = W(i + 1), ex = TX[b] - TX[i], ez = TZ[b] - TZ[i], gx = FX[b] - FX[i], gz = FZ[b] - FZ[i], dx = x - TX[i], dz = z - TZ[i];
+  const c0 = dx * FX[i] + dz * FZ[i], c1 = dx * gx + dz * gz - (ex * FX[i] + ez * FZ[i]), c2 = -(ex * gx + ez * gz);
+  const t = -c0 / c1; return t - (c0 + c1 * t + c2 * t * t) / (c1 + 2 * c2 * t);
+}
 function deckY(x, z, lvl) {
   for (const D of DECKS) {
     if (x < D.x0 || x > D.x1 || z < D.z0 || z > D.z1) continue;
     if (D.cross && !(lvl >= 0 && inSpan(lvl, D.j0, D.j1))) continue;
     let best = null, bd = (WALL_IN + 2) ** 2;
     for (let i = D.i0; i !== D.i1; i = W(i + 1)) {
-      const j = W(i + 1), ex = TX[j] - TX[i], ez = TZ[j] - TZ[i], u = ((x - TX[i]) * ex + (z - TZ[i]) * ez) / (ex * ex + ez * ez);
+      // (on the pass, found as on the road itself, along the road's eased direction: found square to each piece, the bridge's
+      // ends, which lie on bends, rose in steps by the walls, a sudden 13% change of slope at every point)
+      const j = W(i + 1), ex = TX[j] - TX[i], ez = TZ[j] - TZ[i], u = TRACK.alpine ? acrossT(i, x, z) : ((x - TX[i]) * ex + (z - TZ[i]) * ez) / (ex * ex + ez * ez);
       // only beside the deck, never off its ends (where the ground would jump); between its segments a little overlap, so the
       // outside of a bend has no gaps
-      if ((i === D.i0 && u < 0) || (j === D.i1 && u > 1) || u < -0.6 || u > 1.6) continue;
+      if ((i === D.i0 && u < 0) || (j === D.i1 && u > 1) || u < -0.6 || u > 1.6 || (TRACK.alpine && !(u > -0.001 && u < 1.001))) continue;
       const uc = clamp(u, 0, 1), d = (TX[i] + ex * uc - x) ** 2 + (TZ[i] + ez * uc - z) ** 2; if (d < bd) { bd = d; best = lerp(TY[i], TY[j], uc); }
     }
     if (best !== null) return best;
@@ -1635,13 +1645,11 @@ function roadSurfaceY(x, z, lvl, g) {
   // (P(u) along a 2 m piece, F(u) its direction, (spot - P(u)) . F(u) = 0, a quadratic in u, solved with one Newton step).
   // Taken from the nearest piece instead, a spot off the middle of a bend, on its outside, sat between two pieces' reaches:
   // the height held still there, then went on climbing, a kink at every point; on the Eifel's steep, tight corners that
-  // threw a car into the air at 50 km/h, 3.5 m off the middle (December 2026)
-  if (TRACK.eifel) for (let j = -4; j <= 4; j++) {
-    const i = W(base + j), b = W(i + 1), ex = TX[b] - TX[i], ez = TZ[b] - TZ[i], gx = FX[b] - FX[i], gz = FZ[b] - FZ[i], dx = x - TX[i], dz = z - TZ[i];
-    const c0 = dx * FX[i] + dz * FZ[i], c1 = dx * gx + dz * gz - (ex * FX[i] + ez * FZ[i]), c2 = -(ex * gx + ez * gz);
-    let t = -c0 / c1; t -= (c0 + c1 * t + c2 * t * t) / (c1 + 2 * c2 * t);
+  // threw a car into the air at 50 km/h, 3.5 m off the middle (December 2026). The pass's climbing hairpins need it too
+  if (TRACK.eifel || TRACK.alpine) for (let j = -4; j <= 4; j++) {
+    const i = W(base + j), b = W(i + 1), t = acrossT(i, x, z);
     if (!(t > -0.001 && t < 1.001)) continue;
-    const d = (TX[i] + ex * t - x) ** 2 + (TZ[i] + ez * t - z) ** 2; if (d < bd) { bd = d; a = i; u = clamp(t, 0, 1); }
+    const d = (TX[i] + (TX[b] - TX[i]) * t - x) ** 2 + (TZ[i] + (TZ[b] - TZ[i]) * t - z) ** 2; if (d < bd) { bd = d; a = i; u = clamp(t, 0, 1); }
   }
   if (bd === 1e18) for (let j = -4; j <= 4; j++) {
     const i = W(base + j), b = W(i + 1), ex = TX[b] - TX[i], ez = TZ[b] - TZ[i], t = clamp(((x - TX[i]) * ex + (z - TZ[i]) * ez) / (ex * ex + ez * ez), 0, 1);
@@ -1719,10 +1727,30 @@ if (TRACK.cross) { // (Suzuka and Pinewood)
 // Pinewood: the ground under and beside the road kept just below the road's own surface, out to 2.5 m past its edge, so none
 // of it shows through the tarmac or its verge (the meadow beside the inside of the loops is higher than the road's edge)
 const H0pre = TRACK.eifel ? H.slice() : null; // (the Eifel: the ground as it is now, before the road presses it down: see INF)
-if (TRACK.banked || TRACK.eifel) { // (the Eifel too: its ground's grid is coarse, 5 m, and its road steep)
+// (the Eifel too: its ground's grid is coarse, 5 m, and its road steep. And the pass: read off its 3.8 m grid, whose
+// triangles near the edges reached onto the verge, the road was up to 65 cm out, and a car 3 m or more off the middle
+// hopped off the ground dozens of times a lap, for 4 to 16 s of it at 125 km/h; on its own surface it hardly ever leaves it)
+if (TRACK.banked || TRACK.eifel || TRACK.alpine) {
   for (let k = 0; k < H.length; k++) {
     if (TIDX[k] < 0 || DIST[k] > HW + 2.5 + (TRACK.eifel ? APRON_W[TIDX[k]] : 0) || (XZONE && XZONE[k])) continue;
     const r = roadSurfaceY((k % GN) * GRID - HALF, Math.floor(k / GN) * GRID - HALF, TIDX[k], H[k]); if (r !== null) H[k] = Math.min(H[k], r - 0.06);
+  }
+  // (the pass: beside its cliffs and cuttings the ground climbs steeply from the road, and its triangles, reaching from below
+  // the road to the bank 4-6 m out, rose through the road's edge by up to 70 cm. Spots along each edge, from 3 m in to the
+  // verge's outer edge, are checked in turn: where a triangle comes within 4 cm of the road there, its corners are lowered,
+  // the ones weighing most the most, until it clears it)
+  if (TRACK.alpine) for (let pass = 0; pass < 10; pass++) {
+    let worst = 0; const K = [0, 0, 0], Wt = [0, 0, 0];
+    for (let i = 0; i < N; i++) for (let h = 0; h < 4; h++) for (const s of [-1, 1]) for (let l = HW - 3; l <= HW + 0.75; l += 0.25) {
+      const j = W(i + 1), u = h / 4, x = lerp(TX[i], TX[j], u) + lerp(NX[i], NX[j], u) * s * l, z = lerp(TZ[i], TZ[j], u) + lerp(NZ[i], NZ[j], u) * s * l;
+      const gx = clamp((x + HALF) / GRID, 0, GN - 1.001), gz = clamp((z + HALF) / GRID, 0, GN - 1.001), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, k = iz * GN + ix;
+      if (fx + fz < 1) { K[0] = k; K[1] = k + 1; K[2] = k + GN; Wt[0] = 1 - fx - fz; Wt[1] = fx; Wt[2] = fz; }
+      else { K[0] = k + GN + 1; K[1] = k + GN; K[2] = k + 1; Wt[0] = fx + fz - 1; Wt[1] = 1 - fx; Wt[2] = 1 - fz; }
+      const over = H[K[0]] * Wt[0] + H[K[1]] * Wt[1] + H[K[2]] * Wt[2] - (lerp(TY[i], TY[j], u) - 0.04); if (over <= 0) continue;
+      const w2 = Wt[0] * Wt[0] + Wt[1] * Wt[1] + Wt[2] * Wt[2]; for (let v = 0; v < 3; v++) H[K[v]] -= (over * Wt[v]) / w2;
+      worst = Math.max(worst, over);
+    }
+    if (worst < 0.003) break;
   }
   ROAD_EXACT = true;
 }
