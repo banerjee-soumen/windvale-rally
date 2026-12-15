@@ -4666,7 +4666,7 @@ function autumnTreeLights(broad, pine) {
   // (Wigeno, a garden: many more trees, most of them gathered in groves round the circuit, some in blossom)
   const TREES = TRACK.desert || TRACK.eifel ? 0 : TRACK.street ? 1050 : TRACK.garden ? 3200 : TRACK.eight ? 2600 : TRACK.park ? 2600 : TRACK.coast ? 1500 : TRACK.banked ? 2400 : TRACK.autumn ? 2300 : TRACK.tarmac ? 1500 : 950, EDGE = HALF - 25; // (the desert has cacti and palms instead)
   const umbrella = [], cypress = [], birch = [], sakura = []; // (Monza's park: umbrella pines and cypresses among the broad trees; Autumn: birches; Sakura: cherry trees)
-  while (broad.length + pine.length < TREES && tries++ < (TRACK.garden ? 160000 : TRACK.tarmac ? 90000 : 60000)) {
+  while (broad.length + pine.length + sakura.length < TREES && tries++ < (TRACK.garden ? 160000 : TRACK.tarmac ? 90000 : 60000)) {
     const near = TRACK.garden && rng() < 0.75; let x = near ? rr(-310, 310) : rr(-EDGE, EDGE), z = near ? rr(-310, 310) : rr(-EDGE, EDGE);
     if ((TRACK.autumn || TRACK.eight) && rng() < 0.55) { const i = (rng() * N) | 0, off = (rng() < 0.5 ? 1 : -1) * (HW + 12 + Math.pow(rng(), 1.3) * 70); x = TX[i] + NX[i] * off; z = TZ[i] + NZ[i] * off; } // (Autumn: half of them close round the circuit, thickest through the woods on the hill)
     const d = distAt(x, z); if (d < HW + (TRACK.tarmac ? 12 : 7) || ((TRACK.street || TRACK.alpine) && (townAt(x, z) > 0.35 || reserved(x, z))) || ((TRACK.park || TRACK.autumn) && reserved(x, z)) || (TRACK.coast && (reserved(x, z) || z > shoreZ(x) - 34))) continue;
